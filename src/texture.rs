@@ -189,6 +189,16 @@ impl<'a> Texture<'a> {
         }
     }
 
+    /// Returns the image used by this texture, or `None` where there is none
+    /// to return.
+    ///
+    /// The same as [`Texture::source`] under this feature. It exists under
+    /// both so a caller need not know which one is on.
+    #[cfg(feature = "allow_empty_texture")]
+    pub fn try_source(&self) -> Option<image::Image<'a>> {
+        self.source()
+    }
+
     /// Returns the image used by this texture.
     ///
     /// # Panics
