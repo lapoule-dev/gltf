@@ -79,8 +79,10 @@ pub struct Alias {
 /// glTF 2.1 allows a "Custom Media Type": any string. This is therefore a
 /// `String` and not an enum — an unrecognized media type is well-formed, and
 /// deciding what to do about it is the consumer's.
-#[derive(Clone, Debug, Deserialize, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct MimeType(pub String);
+
+impl crate::validation::Validate for MimeType {}
 
 /// A glTF asset held in another file.
 #[derive(Clone, Debug, Deserialize, Serialize, Validate)]

@@ -72,6 +72,15 @@ pub struct Buffer {
 
     /// The uri of the buffer.  Relative paths are relative to the .gltf file.
     /// Instead of referencing an external file, the uri can also be a data-uri.
+    /// The GLB chunk holding this buffer's bytes.
+    ///
+    /// New in glTF 2.1, where a container may carry several binary chunks.
+    /// Mutually exclusive with `uri`. When a buffer gives neither, buffer 0
+    /// refers to chunk 1 -- which in a version 2 container is the `BIN`
+    /// chunk, so a 2.0 asset means what it always did.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunk: Option<u32>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uri: Option<String>,
 

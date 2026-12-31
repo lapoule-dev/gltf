@@ -106,6 +106,13 @@ impl buffer::Data {
         let mut data = match source {
             buffer::Source::Uri(uri) => Scheme::read(base, uri),
             buffer::Source::Bin => blob.take().ok_or(Error::MissingBlob),
+            // Chunk 1 is the `BIN` chunk of a version 2 container, and the
+            // chunk a glTF 2.1 buffer refers to when it names none, so this
+            // is the blob under another name. Any other index needs the
+            // chunk list, which this function does not have: see
+            // [`import_buffers_from_chunks`].
+            buffer::Source::Chunk(1) => blob.take().ok_or(Error::MissingBlob),
+            buffer::Source::Chunk(index) => Err(Error::MissingChunk(index)),
         }?;
         while data.len() % 4 != 0 {
             data.push(0);
@@ -138,6 +145,54 @@ pub fn import_buffers(
         buffers.push(data);
     }
     Ok(buffers)
+}
+
+/// Import buffer data from a binary glTF that may carry several chunks.
+///
+/// glTF 2.1's container holds any number of `BIN` chunks, in any order, and a
+/// buffer names the one it wants with `chunk`. Use this where the container
+/// is to hand; [`import_buffers`] is the version-2 shape of the same thing
+/// and stays correct for a file whose buffers use the implicit chunk.
+///
+/// A chunk whose encoding this crate does not know is refused rather than
+/// handed over as though it were plain bytes.
+pub fn import_buffers_from_chunks(
+    document: &Document,
+    base: Option<&Path>,
+    glb: &crate::binary::Glb<'_>,
+) -> Result<Vec<buffer::Data>> {
+    let mut buffers = Vec::new();
+    for buffer in document.buffers() {
+        let mut data = match buffer.source() {
+            buffer::Source::Uri(uri) => Scheme::read(base, uri)?,
+            // A buffer that names no chunk refers to chunk 1.
+            buffer::Source::Bin => chunk_bytes(glb, 1)?,
+            buffer::Source::Chunk(index) => chunk_bytes(glb, index)?,
+        };
+        while data.len() % 4 != 0 {
+            data.push(0);
+        }
+        if data.len() < buffer.length() {
+            return Err(Error::BufferLength {
+                buffer: buffer.index(),
+                expected: buffer.length(),
+                actual: data.len(),
+            });
+        }
+        buffers.push(buffer::Data(data));
+    }
+    Ok(buffers)
+}
+
+/// The bytes of chunk `index`, refused when it is absent or encoded.
+fn chunk_bytes(glb: &crate::binary::Glb<'_>, index: usize) -> Result<Vec<u8>> {
+    // A version 2 container is parsed into chunks too, so chunk 1 is its
+    // `BIN` chunk and this is the same answer `blob` would have given.
+    let chunk = glb.chunk(index).ok_or(Error::MissingChunk(index))?;
+    if !chunk.is_plain() {
+        return Err(Error::MissingChunk(index));
+    }
+    Ok(chunk.data.to_vec())
 }
 
 impl image::Data {

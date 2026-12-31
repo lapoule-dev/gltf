@@ -233,6 +233,12 @@ pub enum Error {
     #[cfg_attr(docsrs, doc(cfg(feature = "import")))]
     MissingBlob,
 
+    /// A buffer names a GLB chunk the container does not hold, or one whose
+    /// encoding this crate cannot read.
+    ///
+    /// New in glTF 2.1, whose container may carry several binary chunks.
+    MissingChunk(usize),
+
     /// An external file is referenced in a slice only import without path
     #[cfg(feature = "import")]
     #[cfg_attr(docsrs, doc(cfg(feature = "import")))]
@@ -661,6 +667,9 @@ impl std::fmt::Display for Error {
             Error::Image(ref e) => e.fmt(f),
             #[cfg(feature = "import")]
             Error::MissingBlob => write!(f, "missing binary portion of binary glTF"),
+            Error::MissingChunk(index) => {
+                write!(f, "binary glTF has no readable chunk {index}")
+            }
             #[cfg(feature = "import")]
             Error::ExternalReferenceInSliceImport => {
                 write!(f, "external reference in slice only import")

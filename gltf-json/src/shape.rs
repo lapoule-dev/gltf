@@ -125,7 +125,7 @@ pub struct Mesh {
 ///
 /// A renderer may cull against it without touching the geometry, and may
 /// trust it: the specification requires it to contain the subtree.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Serialize, Validate)]
 pub struct BoundingVolume {
     /// The shape of the volume. Only a box or a sphere may be one.
     pub shape: Index<Shape>,

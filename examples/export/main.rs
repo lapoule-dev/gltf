@@ -182,11 +182,13 @@ fn export(output: Output) {
                 header: gltf::binary::Header {
                     magic: *b"glTF",
                     version: 2,
-                    // N.B., the size of binary glTF file is limited to range of `u32`.
-                    length: (json_offset + buffer_length)
-                        .try_into()
-                        .expect("file size exceeds binary glTF limit"),
+                    // Container version 3 widened this to `u64`; version 2,
+                    // which is what is written here, holds a `u32`.
+                    length: (json_offset + buffer_length) as u64,
                 },
+                // Read only: the writer emits version 2, whose chunks are
+                // the JSON and the BIN below.
+                chunks: Vec::new(),
                 bin: Some(Cow::Owned(to_padded_byte_vector(&triangle_vertices))),
                 json: Cow::Owned(json_string.into_bytes()),
             };

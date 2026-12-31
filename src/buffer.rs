@@ -46,6 +46,11 @@ pub enum Source<'a> {
 
     /// Buffer data is contained in an external data source.
     Uri(&'a str),
+
+    /// Buffer data is contained in a numbered chunk of the binary glTF.
+    ///
+    /// New in glTF 2.1, whose container may carry several binary chunks.
+    Chunk(usize),
 }
 
 /// Buffer data belonging to an imported glTF asset.
@@ -86,7 +91,12 @@ impl<'a> Buffer<'a> {
     pub fn source(&self) -> Source<'a> {
         if let Some(uri) = self.json.uri.as_deref() {
             Source::Uri(uri)
+        } else if let Some(chunk) = self.json.chunk {
+            Source::Chunk(chunk as usize)
         } else {
+            // A buffer that names neither refers to chunk 1, which in a
+            // version 2 container is the `BIN` chunk: the same answer, said
+            // the way every existing consumer already understands.
             Source::Bin
         }
     }
