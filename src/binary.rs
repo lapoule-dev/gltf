@@ -223,17 +223,20 @@ fn read_chunks(mut data: &[u8], version: u32) -> Result<Vec<Chunk<'_>>, Error> {
     let mut chunks = Vec::new();
 
     while data.len() >= header_len {
-        let (mut head, rest) = data.split_at(header_len);
+        let (head, rest) = data.split_at(header_len);
+        // Sliced rather than read through `io::Read`: the header is a fixed
+        // number of bytes that are already in memory, the lengths are known
+        // to be there because of the loop's own condition, and there is no
+        // error an `io::Read` could report. The `unwrap`s below cannot fire --
+        // each slice is exactly the width of the array it fills.
         let (ty, encoding, length) = if v3 {
-            let mut ty = [0; 4];
-            head.read_exact(&mut ty).map_err(Error::Io)?;
-            let encoding = head.read_u32::<LittleEndian>().map_err(Error::Io)?;
-            let length = head.read_u64::<LittleEndian>().map_err(Error::Io)?;
+            let ty: [u8; 4] = head[0..4].try_into().unwrap();
+            let encoding = u32::from_le_bytes(head[4..8].try_into().unwrap());
+            let length = u64::from_le_bytes(head[8..16].try_into().unwrap());
             (ty, encoding, length)
         } else {
-            let length = head.read_u32::<LittleEndian>().map_err(Error::Io)?;
-            let mut ty = [0; 4];
-            head.read_exact(&mut ty).map_err(Error::Io)?;
+            let length = u32::from_le_bytes(head[0..4].try_into().unwrap());
+            let ty: [u8; 4] = head[4..8].try_into().unwrap();
             (ty, ENCODING_PLAIN, u64::from(length))
         };
 
