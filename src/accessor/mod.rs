@@ -185,6 +185,17 @@ impl<'a> Accessor<'a> {
         }
     }
 
+    /// Whether the integer components are normalized before use.
+    ///
+    /// Always `false` for a component type that may not be normalized, so a
+    /// reader may trust it without re-checking the type.
+    pub fn is_normalized(&self) -> bool {
+        self.json.normalized
+            && self
+                .component_type()
+                .is_some_and(DataType::may_be_normalized)
+    }
+
     /// Returns extension data unknown to this crate version.
     #[cfg(feature = "extensions")]
     #[cfg_attr(docsrs, doc(cfg(feature = "extensions")))]
