@@ -186,7 +186,6 @@ pub fn import_buffers_from_chunks(
     Ok(buffers)
 }
 
-
 impl image::Data {
     /// Construct an image data object by reading the given source.
     /// If `base` is provided, then external filesystem references will
