@@ -68,6 +68,11 @@ use serde_json::{Map, Value};
 #[cfg_attr(docsrs, doc(cfg(feature = "utils")))]
 pub mod util;
 
+/// Reading a vertex attribute as `f32` whatever component type holds it.
+#[cfg(feature = "utils")]
+#[cfg_attr(docsrs, doc(cfg(feature = "utils")))]
+pub mod dequantize;
+
 /// Contains data structures for sparse storage.
 pub mod sparse;
 

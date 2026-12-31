@@ -268,6 +268,45 @@ impl Item for f32 {
     }
 }
 
+// The component types glTF 2.1 added. `float16` is read as the `u16` holding
+// its bits and converted where it is used, so it needs no `Item` of its own.
+
+impl Item for i32 {
+    fn from_slice(slice: &[u8]) -> Self {
+        LE::read_i32(slice)
+    }
+    fn zero() -> Self {
+        0
+    }
+}
+
+impl Item for i64 {
+    fn from_slice(slice: &[u8]) -> Self {
+        LE::read_i64(slice)
+    }
+    fn zero() -> Self {
+        0
+    }
+}
+
+impl Item for u64 {
+    fn from_slice(slice: &[u8]) -> Self {
+        LE::read_u64(slice)
+    }
+    fn zero() -> Self {
+        0
+    }
+}
+
+impl Item for f64 {
+    fn from_slice(slice: &[u8]) -> Self {
+        LE::read_f64(slice)
+    }
+    fn zero() -> Self {
+        0.0
+    }
+}
+
 impl<T: Item + Copy> Item for [T; 2] {
     fn from_slice(slice: &[u8]) -> Self {
         assert!(slice.len() >= 2 * mem::size_of::<T>());

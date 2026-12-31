@@ -15,27 +15,34 @@ pub mod weights;
 
 use crate::mesh;
 
+use crate::accessor::dequantize::{Dequantize3, Dequantize4};
 use crate::accessor::Iter;
 use crate::Buffer;
 
+// These were `Iter<'a, [f32; N]>` while glTF 2.0 named one component type per
+// semantic. glTF 2.1 promotes mesh quantization into the core, so a position
+// may be held in any of eight integer types besides `float32`, and a normal or
+// tangent in `snorm8` or `snorm16`. The **item type is unchanged** — a caller
+// still reads `[f32; 3]` — only what it is read from.
+
 /// XYZ vertex positions of type `[f32; 3]`.
-pub type ReadPositions<'a> = Iter<'a, [f32; 3]>;
+pub type ReadPositions<'a> = Dequantize3<'a>;
 
 /// XYZ vertex normals of type `[f32; 3]`.
-pub type ReadNormals<'a> = Iter<'a, [f32; 3]>;
+pub type ReadNormals<'a> = Dequantize3<'a>;
 
 /// XYZW vertex tangents of type `[f32; 4]` where the `w` component is a
 /// sign value (-1 or +1) indicating the handedness of the tangent basis.
-pub type ReadTangents<'a> = Iter<'a, [f32; 4]>;
+pub type ReadTangents<'a> = Dequantize4<'a>;
 
 /// XYZ vertex position displacements of type `[f32; 3]`.
-pub type ReadPositionDisplacements<'a> = Iter<'a, [f32; 3]>;
+pub type ReadPositionDisplacements<'a> = Dequantize3<'a>;
 
 /// XYZ vertex normal displacements of type `[f32; 3]`.
-pub type ReadNormalDisplacements<'a> = Iter<'a, [f32; 3]>;
+pub type ReadNormalDisplacements<'a> = Dequantize3<'a>;
 
 /// XYZ vertex tangent displacements.
-pub type ReadTangentDisplacements<'a> = Iter<'a, [f32; 3]>;
+pub type ReadTangentDisplacements<'a> = Dequantize3<'a>;
 
 /// Vertex colors.
 #[derive(Clone, Debug)]
@@ -87,6 +94,13 @@ pub enum ReadTexCoords<'a> {
     U16(Iter<'a, [u16; 2]>),
     /// UV texture co-ordinates of type `[f32; 2]`.
     F32(Iter<'a, [f32; 2]>),
+    /// UV texture co-ordinates in one of the signed or wider component types
+    /// glTF 2.1 allows, already converted to `[f32; 2]`.
+    ///
+    /// `unorm8`, `unorm16` and `float32` keep their own variants above, so
+    /// what they read is untouched; this one carries `sint8`, `snorm8`,
+    /// `sint16`, `snorm16` and the rest.
+    Dequantized(crate::accessor::dequantize::Dequantize2<'a>),
 }
 
 /// Weights.
@@ -131,15 +145,18 @@ where
             .morph_targets()
             .nth(self.index - 1)
             .map(|morph_target| {
+                // glTF 2.1 quantizes morph-target displacements too, and with
+                // its own table: POSITION may be sint8, snorm8, sint16 or
+                // snorm16, NORMAL and TANGENT snorm8 or snorm16.
                 let positions = morph_target
                     .positions()
-                    .and_then(|accessor| Iter::new(accessor, self.reader.get_buffer_data.clone()));
+                    .and_then(|a| Dequantize3::new(a, self.reader.get_buffer_data.clone()));
                 let normals = morph_target
                     .normals()
-                    .and_then(|accessor| Iter::new(accessor, self.reader.get_buffer_data.clone()));
+                    .and_then(|a| Dequantize3::new(a, self.reader.get_buffer_data.clone()));
                 let tangents = morph_target
                     .tangents()
-                    .and_then(|accessor| Iter::new(accessor, self.reader.get_buffer_data.clone()));
+                    .and_then(|a| Dequantize3::new(a, self.reader.get_buffer_data.clone()));
                 (positions, normals, tangents)
             })
     }
