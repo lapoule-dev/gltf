@@ -38,8 +38,11 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
 
+      # `--all-targets`, so that the benches are compiled too. Without it
+      # neither this step nor `cargo test` builds a `[[bench]]` target, and
+      # a bench nothing compiles is a bench that does not work.
       - name: Clippy
-        run: cargo clippy --all-features
+        run: cargo clippy --all-features --all-targets
 
       # Not on the 2.1 branch: dequantizing readers change `ReadPositions`
       # from a type alias to an iterator of its own, and the container's
