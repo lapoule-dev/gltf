@@ -72,13 +72,26 @@ impl<'a> Sampler<'a> {
     }
 
     /// Magnification filter.
+    ///
+    /// `None` where the sampler names none, and also where it names a filter
+    /// this crate does not know: a consumer's own default is a better answer
+    /// than a panic.
     pub fn mag_filter(&self) -> Option<MagFilter> {
-        self.json.mag_filter.map(|filter| filter.unwrap())
+        match self.json.mag_filter? {
+            crate::json::validation::Checked::Valid(filter) => Some(filter),
+            crate::json::validation::Checked::Invalid => None,
+        }
     }
 
     /// Minification filter.
+    ///
+    /// `None` where the sampler names none, and also where it names a filter
+    /// this crate does not know.
     pub fn min_filter(&self) -> Option<MinFilter> {
-        self.json.min_filter.map(|filter| filter.unwrap())
+        match self.json.min_filter? {
+            crate::json::validation::Checked::Valid(filter) => Some(filter),
+            crate::json::validation::Checked::Invalid => None,
+        }
     }
 
     /// Optional user-defined name for this object.
@@ -88,13 +101,25 @@ impl<'a> Sampler<'a> {
     }
 
     /// `s` wrapping mode.
+    ///
+    /// A mode this crate does not know reads as `Repeat`, the
+    /// specification's own default.
     pub fn wrap_s(&self) -> WrappingMode {
-        self.json.wrap_s.unwrap()
+        match self.json.wrap_s {
+            crate::json::validation::Checked::Valid(mode) => mode,
+            crate::json::validation::Checked::Invalid => WrappingMode::Repeat,
+        }
     }
 
     /// `t` wrapping mode.
+    ///
+    /// A mode this crate does not know reads as `Repeat`, the
+    /// specification's own default.
     pub fn wrap_t(&self) -> WrappingMode {
-        self.json.wrap_t.unwrap()
+        match self.json.wrap_t {
+            crate::json::validation::Checked::Valid(mode) => mode,
+            crate::json::validation::Checked::Invalid => WrappingMode::Repeat,
+        }
     }
 
     /// Returns extension data unknown to this crate version.
@@ -149,7 +174,7 @@ impl<'a> Texture<'a> {
         self.json
             .sampler
             .as_ref()
-            .map(|index| self.document.samplers().nth(index.value()).unwrap())
+            .and_then(|index| self.document.samplers().nth(index.value()))
             .unwrap_or_else(|| Sampler::default(self.document))
     }
 
@@ -160,17 +185,29 @@ impl<'a> Texture<'a> {
         if index == u32::MAX as usize {
             None
         } else {
-            Some(self.document.images().nth(index).unwrap())
+            self.document.images().nth(index)
         }
     }
 
     /// Returns the image used by this texture.
+    ///
+    /// # Panics
+    ///
+    /// Panics where the texture names an image the document does not hold.
+    /// Prefer [`Texture::try_source`] on bytes you did not write.
     #[cfg(not(feature = "allow_empty_texture"))]
     pub fn source(&self) -> image::Image<'a> {
+        self.try_source()
+            .expect("the texture names an image this document does not hold")
+    }
+
+    /// Returns the image used by this texture, or `None` where it names an
+    /// image the document does not hold.
+    #[cfg(not(feature = "allow_empty_texture"))]
+    pub fn try_source(&self) -> Option<image::Image<'a>> {
         self.document
             .images()
             .nth(self.json.primary_source().value())
-            .unwrap()
     }
 
     /// Returns extension data unknown to this crate version.
