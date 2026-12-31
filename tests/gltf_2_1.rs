@@ -334,3 +334,123 @@ fn several_scenes_are_deprecated_but_still_read() {
         "`scene` still says which one"
     );
 }
+
+/// A material naming a texture the document does not hold answers `None`.
+///
+/// It panicked, and this is reachable from any tile: a producer that drops a
+/// texture without renumbering the materials that pointed at it writes exactly
+/// this file. Seventeen accessors shared the fault -- every texture a material
+/// can name.
+#[test]
+fn a_material_naming_a_missing_texture_answers_none() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.0" },
+        "materials": [{
+            "pbrMetallicRoughness": {
+                "baseColorTexture": { "index": 0 },
+                "metallicRoughnessTexture": { "index": 3 },
+            },
+            "normalTexture": { "index": 1 },
+            "occlusionTexture": { "index": 2 },
+            "emissiveTexture": { "index": 9 },
+        }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+    let material = doc.materials().next().expect("the material is there");
+
+    assert!(material
+        .pbr_metallic_roughness()
+        .base_color_texture()
+        .is_none());
+    assert!(material
+        .pbr_metallic_roughness()
+        .metallic_roughness_texture()
+        .is_none());
+    assert!(material.normal_texture().is_none());
+    assert!(material.occlusion_texture().is_none());
+    assert!(material.emissive_texture().is_none());
+}
+
+/// An alpha mode this crate does not know reads as `Opaque`, not a panic.
+#[test]
+fn an_unknown_alpha_mode_reads_as_opaque() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "materials": [{ "alphaMode": "SOMETHING_ELSE" }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+    let material = doc.materials().next().expect("the material is there");
+
+    assert_eq!(material.alpha_mode(), gltf::material::AlphaMode::Opaque);
+    assert!(
+        material.try_alpha_mode().is_none(),
+        "and the caller that wants to know can still tell"
+    );
+}
+
+/// A sampler with values this crate does not know falls back to the defaults.
+#[test]
+fn an_unknown_sampler_value_falls_back_to_the_default() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "images": [{ "uri": "a.png" }],
+        "samplers": [{ "magFilter": 1, "wrapS": 2 }],
+        "textures": [{ "source": 0, "sampler": 0 }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+    let sampler = doc
+        .textures()
+        .next()
+        .expect("the texture is there")
+        .sampler();
+
+    assert!(sampler.mag_filter().is_none(), "a filter it does not know");
+    assert_eq!(
+        sampler.wrap_s(),
+        gltf::texture::WrappingMode::Repeat,
+        "the specification's own default"
+    );
+}
+
+/// A texture naming a sampler the document does not hold gets the default one.
+#[test]
+fn a_texture_naming_a_missing_sampler_gets_the_default() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "images": [{ "uri": "a.png" }],
+        "textures": [{ "source": 0, "sampler": 7 }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+    let texture = doc.textures().next().expect("the texture is there");
+
+    assert_eq!(
+        texture.sampler().wrap_s(),
+        gltf::texture::WrappingMode::Repeat
+    );
+    assert!(
+        texture.try_source().is_some(),
+        "and its image is still found"
+    );
+}
+
+/// A texture naming an image the document does not hold answers `None`.
+#[test]
+fn a_texture_naming_a_missing_image_answers_none() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "textures": [{ "source": 4 }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+
+    assert!(doc
+        .textures()
+        .next()
+        .expect("the texture is there")
+        .try_source()
+        .is_none());
+}
