@@ -13,7 +13,7 @@ use serde_derive::{Deserialize, Serialize};
 /// identity. When a node is targeted for animation (referenced by an
 /// animation.channel.target), only TRS properties may be present; `matrix` will not
 /// be present.
-#[derive(Clone, Debug, Default, Deserialize, Serialize, Validate)]
+#[derive(Clone, Debug, Deserialize, Serialize, Validate)]
 pub struct Node {
     /// The index of the camera referenced by this node.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -52,6 +52,34 @@ pub struct Node {
     /// The index of the mesh in this node.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mesh: Option<Index<mesh::Mesh>>,
+
+    /// Whether this node and everything under it is drawn.
+    ///
+    /// New in glTF 2.1, where it is the promotion of `KHR_node_visibility`.
+    /// Defaults to `true`, and is inherited: a node is drawn only if it and
+    /// every ancestor is visible. An invisible node still takes part in
+    /// everything that is not drawing -- skinning, animation, its children's
+    /// transforms -- so it may not simply be cut out of the tree.
+    #[serde(default = "visible_by_default")]
+    #[serde(skip_serializing_if = "is_true")]
+    pub visible: bool,
+
+    /// A volume that contains this node and everything under it.
+    ///
+    /// New in glTF 2.1. The specification requires it to contain the whole
+    /// subtree, so a renderer may cull against it without reading any
+    /// geometry.
+    #[serde(rename = "boundingVolume")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounding_volume: Option<crate::shape::BoundingVolume>,
+
+    /// A glTF asset held in another file, which stands in for this node's
+    /// contents.
+    ///
+    /// New in glTF 2.1. It may not be used together with `mesh`.
+    #[serde(rename = "externalAsset")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_asset: Option<Index<crate::file::ExternalAsset>>,
 
     /// Optional user-defined name for this object.
     #[cfg(feature = "names")]
@@ -166,4 +194,41 @@ mod tests {
         );
         assert_eq!(read.nodes[1].scale, Some(scale), "{text}");
     }
+}
+
+/// glTF 2.1 defines `node.visible` as `true` when it is absent.
+fn visible_by_default() -> bool {
+    true
+}
+
+// `Default` is written out rather than derived, because a derived one would
+// make `visible` false: a node built with `..Node::default()` would be
+// invisible, and every producer in the ecosystem builds nodes that way. The
+// one field that must not be zero is the reason this impl exists.
+impl Default for Node {
+    fn default() -> Self {
+        Self {
+            camera: None,
+            children: None,
+            extensions: Default::default(),
+            extras: Default::default(),
+            matrix: None,
+            mesh: None,
+            visible: true,
+            bounding_volume: None,
+            external_asset: None,
+            #[cfg(feature = "names")]
+            name: None,
+            rotation: None,
+            scale: None,
+            translation: None,
+            skin: None,
+            weights: None,
+        }
+    }
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_true(b: &bool) -> bool {
+    *b
 }

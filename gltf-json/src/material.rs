@@ -120,6 +120,16 @@ pub struct Material {
     #[serde(rename = "emissiveFactor")]
     pub emissive_factor: EmissiveFactor,
 
+    /// A multiplier on the emissive factor, for a material that emits more
+    /// light than the factor alone can express.
+    ///
+    /// New in glTF 2.1, where it is the promotion of
+    /// `KHR_materials_emissive_strength`. Defaults to 1.0, which is the
+    /// glTF 2.0 behaviour, so a 2.0 asset reads exactly as it did.
+    #[serde(rename = "emissiveStrength")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub emissive_strength: Option<EmissiveStrength>,
+
     /// Extension specific data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extensions: Option<extensions::material::Material>,
@@ -155,6 +165,7 @@ impl Material {
         occlusion_texture: None,
         emissive_texture: None,
         emissive_factor: EmissiveFactor([0.0, 0.0, 0.0]),
+        emissive_strength: None,
         extensions: None,
         #[cfg(feature = "extras")]
         extras: None,
@@ -346,3 +357,26 @@ impl Default for StrengthFactor {
 }
 
 impl Validate for StrengthFactor {}
+
+/// A multiplier on a material's emissive factor.
+///
+/// The specification gives a minimum of 0.0 and no maximum. A negative value
+/// is refused rather than clamped: it is not a strength that was too strong,
+/// it is a file that means something else.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, Validate)]
+pub struct EmissiveStrength(pub f32);
+
+impl Default for EmissiveStrength {
+    fn default() -> Self {
+        // glTF 2.0's behaviour, so an asset that says nothing reads as it did.
+        Self(1.0)
+    }
+}
+
+impl EmissiveStrength {
+    /// The multiplier, or `None` when the file gives one the specification
+    /// does not allow.
+    pub fn get(self) -> Option<f32> {
+        (self.0 >= 0.0 && self.0.is_finite()).then_some(self.0)
+    }
+}

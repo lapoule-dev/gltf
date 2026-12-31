@@ -16,6 +16,12 @@ pub mod camera;
 /// Contains `Image` and other related data structures.
 pub mod image;
 
+/// Contains `File` and other related data structures.
+pub mod file;
+
+/// Contains `Shape` and other related data structures.
+pub mod shape;
+
 /// Contains `Material` and other related data structures.
 pub mod material;
 
