@@ -23,6 +23,21 @@ pub mod extras;
 /// Contains `Image` and other related data structures.
 pub mod image;
 
+/// Contains `File`, `ExternalAsset`, and other related data structures.
+///
+/// New in glTF 2.1.
+pub mod file;
+
+/// Contains `Shape`, `BoundingVolume`, and other related data structures.
+///
+/// New in glTF 2.1.
+pub mod shape;
+
+/// Contains `UniqueIds` and other related data structures.
+///
+/// New in glTF 2.1.
+pub mod unique_ids;
+
 /// Contains `Material` and other related data structures.
 pub mod material;
 
