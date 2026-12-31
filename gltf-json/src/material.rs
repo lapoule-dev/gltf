@@ -342,6 +342,8 @@ impl<'de> de::Deserialize<'de> for Checked<AlphaMode> {
 
 impl Validate for EmissiveFactor {}
 
+impl Validate for EmissiveStrength {}
+
 impl Default for PbrBaseColorFactor {
     fn default() -> Self {
         PbrBaseColorFactor([1.0, 1.0, 1.0, 1.0])
@@ -363,7 +365,7 @@ impl Validate for StrengthFactor {}
 /// The specification gives a minimum of 0.0 and no maximum. A negative value
 /// is refused rather than clamped: it is not a strength that was too strong,
 /// it is a file that means something else.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, Validate)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct EmissiveStrength(pub f32);
 
 impl Default for EmissiveStrength {
