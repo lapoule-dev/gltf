@@ -11,7 +11,7 @@
 //! the keys come from a file, and a consumer that uses one to build a path or
 //! a filename deserves to be told it is not a name it can trust.
 
-use crate::validation::{Error, Validate as _};
+use crate::validation::Error;
 use crate::{extensions, Extras, Path, Root};
 use gltf_derive::Validate;
 use serde_derive::{Deserialize, Serialize};
