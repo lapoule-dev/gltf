@@ -191,7 +191,14 @@ fn chunk_bytes(chunks: &[crate::binary::Chunk<'_>], index: usize) -> Result<Vec<
     // `BIN` chunk and this is the same answer `blob` would have given.
     let chunk = chunks.get(index).ok_or(Error::MissingChunk(index))?;
     if !chunk.is_plain() {
-        return Err(Error::MissingChunk(index));
+        // Not `MissingChunk`: the chunk is right there, and what is wrong
+        // with it is its encoding. An asset may carry an encoded chunk that
+        // nothing references and still be perfectly readable, so the two
+        // cases are told apart rather than folded into "no such chunk".
+        return Err(Error::Binary(crate::binary::Error::UnknownChunkEncoding {
+            ty: chunk.ty,
+            encoding: chunk.encoding,
+        }));
     }
     Ok(chunk.data.to_vec())
 }
