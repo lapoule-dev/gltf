@@ -3,6 +3,7 @@ use crate::image;
 use std::borrow::Cow;
 use std::{fs, io};
 
+use crate::resolve::chunk_bytes;
 use crate::{Document, Error, Gltf, Result};
 #[cfg(feature = "EXT_texture_webp")]
 use image_crate::ImageFormat::WebP;
@@ -185,23 +186,6 @@ pub fn import_buffers_from_chunks(
     Ok(buffers)
 }
 
-/// The bytes of chunk `index`, refused when it is absent or encoded.
-fn chunk_bytes(chunks: &[crate::binary::Chunk<'_>], index: usize) -> Result<Vec<u8>> {
-    // A version 2 container is parsed into chunks too, so chunk 1 is its
-    // `BIN` chunk and this is the same answer `blob` would have given.
-    let chunk = chunks.get(index).ok_or(Error::MissingChunk(index))?;
-    if !chunk.is_plain() {
-        // Not `MissingChunk`: the chunk is right there, and what is wrong
-        // with it is its encoding. An asset may carry an encoded chunk that
-        // nothing references and still be perfectly readable, so the two
-        // cases are told apart rather than folded into "no such chunk".
-        return Err(Error::Binary(crate::binary::Error::UnknownChunkEncoding {
-            ty: chunk.ty,
-            encoding: chunk.encoding,
-        }));
-    }
-    Ok(chunk.data.to_vec())
-}
 
 impl image::Data {
     /// Construct an image data object by reading the given source.

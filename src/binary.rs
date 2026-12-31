@@ -112,6 +112,16 @@ impl Chunk<'_> {
     pub fn is_plain(&self) -> bool {
         self.encoding == ENCODING_PLAIN
     }
+
+    /// Whether this chunk holds the document's JSON.
+    pub fn is_json(&self) -> bool {
+        self.ty == JSON
+    }
+
+    /// Whether this chunk holds binary payload.
+    pub fn is_bin(&self) -> bool {
+        self.ty == BIN
+    }
 }
 
 /// Binary glTF contents.

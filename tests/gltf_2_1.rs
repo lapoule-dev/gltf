@@ -8,6 +8,36 @@
 use gltf::Gltf;
 
 /// Reads `json` as a glTF asset, without the strict validator.
+/// A glTF 2.0 container holding this JSON and, when given, a `BIN` chunk.
+fn glb_v2(json: &[u8], bin: &[u8]) -> Vec<u8> {
+    let pad = |len: usize| (4 - len % 4) % 4;
+    let json_len = json.len() + pad(json.len());
+    let bin_len = if bin.is_empty() {
+        0
+    } else {
+        bin.len() + pad(bin.len())
+    };
+    let total = 12 + 8 + json_len + if bin_len == 0 { 0 } else { 8 + bin_len };
+
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(b"glTF");
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+
+    out.extend_from_slice(&(json_len as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(json);
+    out.extend(vec![b' '; pad(json.len())]);
+
+    if bin_len != 0 {
+        out.extend_from_slice(&(bin_len as u32).to_le_bytes());
+        out.extend_from_slice(b"BIN\0");
+        out.extend_from_slice(bin);
+        out.extend(vec![0u8; pad(bin.len())]);
+    }
+    out
+}
+
 fn read(json: serde_json::Value) -> Gltf {
     let text = serde_json::to_vec(&json).expect("serialised");
     Gltf::from_slice_without_validation(&text).expect("read")
@@ -453,4 +483,129 @@ fn a_texture_naming_a_missing_image_answers_none() {
         .expect("the texture is there")
         .try_source()
         .is_none());
+}
+
+/// Resolving buffers does no I/O: the caller answers for every URI.
+///
+/// This is the reading path for a host that fetches for itself -- a browser,
+/// a tile streamer -- where the importer's filesystem read is not an option
+/// and a blocking decode is not either.
+#[test]
+fn buffers_resolve_from_bytes_the_caller_already_holds() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "buffers": [
+            { "uri": "geometry.bin", "byteLength": 8 },
+            { "uri": "more.bin", "byteLength": 4 },
+        ],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+
+    let named: Vec<&str> = gltf::resolve::buffer_uris(&doc.document)
+        .map(|(_, uri)| uri)
+        .collect();
+    assert_eq!(named, ["geometry.bin", "more.bin"], "both, in buffer order");
+
+    let asked = std::cell::RefCell::new(Vec::new());
+    let buffers = gltf::resolve::buffers(&doc.document, &doc.chunks, |uri| {
+        asked.borrow_mut().push(uri.to_owned());
+        match uri {
+            "geometry.bin" => Some(vec![1, 2, 3, 4, 5, 6, 7, 8]),
+            "more.bin" => Some(vec![9, 9, 9, 9]),
+            _ => None,
+        }
+    })
+    .expect("every buffer was answered");
+
+    assert_eq!(buffers.len(), 2);
+    assert_eq!(buffers[0], [1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(buffers[1], [9, 9, 9, 9]);
+    assert_eq!(
+        *asked.borrow(),
+        ["geometry.bin", "more.bin"],
+        "once per URI buffer, in order"
+    );
+}
+
+/// A buffer nobody supplied bytes for is an error naming that buffer.
+///
+/// Not a silent empty buffer: the accessors would read past it, and a document
+/// whose geometry is half there is not one to draw.
+#[test]
+fn a_buffer_the_caller_did_not_answer_is_reported() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "buffers": [{ "uri": "absent.bin", "byteLength": 4 }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+
+    let err = gltf::resolve::buffers(&doc.document, &doc.chunks, |_| None)
+        .expect_err("the buffer did not arrive");
+    assert!(
+        matches!(err, gltf::Error::MissingExternalBuffer(0)),
+        "naming the buffer: {err}"
+    );
+}
+
+/// A buffer short of its own `byteLength` is refused, fetched or not.
+#[test]
+fn a_short_external_buffer_is_refused() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "buffers": [{ "uri": "short.bin", "byteLength": 64 }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+
+    let err = gltf::resolve::buffers(&doc.document, &doc.chunks, |_| Some(vec![0; 8]))
+        .expect_err("eight bytes is not sixty-four");
+    assert!(
+        matches!(err, gltf::Error::BufferLength { buffer: 0, .. }),
+        "naming the buffer: {err}"
+    );
+}
+
+/// The images a document keeps in other files are listed, in image order.
+#[test]
+fn the_images_in_other_files_are_listed() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "buffers": [{ "byteLength": 4 }],
+        "bufferViews": [{ "buffer": 0, "byteOffset": 0, "byteLength": 4 }],
+        "images": [
+            { "uri": "colour.png" },
+            { "bufferView": 0, "mimeType": "image/png" },
+            { "uri": "normals.webp" },
+        ],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+
+    let named: Vec<(usize, &str)> = gltf::resolve::image_uris(&doc.document).collect();
+    assert_eq!(
+        named,
+        [(0, "colour.png"), (2, "normals.webp")],
+        "the one in a buffer view names no URI"
+    );
+}
+
+/// The main JSON chunk is readable without splitting the container again.
+#[test]
+fn the_main_json_chunk_is_there_to_read() {
+    let json = serde_json::json!({ "asset": { "version": "2.1" } });
+    let glb = glb_v2(&json.to_string().into_bytes(), &[]);
+    let doc = gltf::Gltf::from_slice_without_validation(&glb).expect("the document reads");
+
+    let raw = doc.json_chunk().expect("a container was read");
+    let parsed: serde_json::Value = serde_json::from_slice(raw).expect("it is the JSON");
+    assert_eq!(parsed["asset"]["version"], "2.1");
+
+    let plain = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+    assert!(
+        plain.json_chunk().is_none(),
+        "a glTF read as JSON has no container at all"
+    );
 }

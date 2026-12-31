@@ -114,6 +114,12 @@ mod import;
 /// Iterators for walking the glTF node hierarchy.
 pub mod iter;
 
+/// Resolving a document's payload from bytes the caller already holds.
+///
+/// Unlike the importer, nothing here does I/O, so it compiles and runs where
+/// there is no filesystem.
+pub mod resolve;
+
 /// Support for the `KHR_lights_punctual` extension.
 #[cfg(feature = "KHR_lights_punctual")]
 #[cfg_attr(docsrs, doc(cfg(feature = "KHR_lights_punctual")))]
@@ -242,6 +248,12 @@ pub enum Error {
     /// New in glTF 2.1, whose container may carry several binary chunks.
     MissingChunk(usize),
 
+    /// A buffer names a URI the caller supplied no bytes for.
+    ///
+    /// Only [`resolve::buffers`] reports this: the caller fetches, so only the
+    /// caller can say a file did not arrive.
+    MissingExternalBuffer(usize),
+
     /// An external file is referenced in a slice only import without path
     #[cfg(feature = "import")]
     #[cfg_attr(docsrs, doc(cfg(feature = "import")))]
@@ -339,6 +351,22 @@ impl Gltf {
             blob,
             chunks,
         })
+    }
+
+    /// The bytes of the document's main JSON chunk, when this was read from
+    /// binary glTF.
+    ///
+    /// The first readable `JSON` chunk, which glTF 2.1 defines as the main
+    /// one. `None` for a glTF read as JSON, which has no container.
+    ///
+    /// This is here so that a consumer wanting the raw JSON -- to read an
+    /// extension by name, say, which the typed model cannot do -- does not
+    /// split the container a second time to get it.
+    pub fn json_chunk(&self) -> Option<&[u8]> {
+        self.chunks
+            .iter()
+            .find(|c| c.is_json() && c.is_plain())
+            .map(|c| c.data.as_ref())
     }
 
     /// Loads glTF from a reader.
@@ -711,6 +739,9 @@ impl std::fmt::Display for Error {
             Error::Image(ref e) => e.fmt(f),
             #[cfg(feature = "import")]
             Error::MissingBlob => write!(f, "missing binary portion of binary glTF"),
+            Error::MissingExternalBuffer(index) => {
+                write!(f, "no bytes were supplied for buffer {index}")
+            }
             Error::MissingChunk(index) => {
                 write!(f, "binary glTF has no readable chunk {index}")
             }
