@@ -352,24 +352,33 @@ where
     F: Clone + Fn(Buffer<'a>) -> Option<&'s [u8]>,
 {
     /// Visits the vertex positions of a primitive.
+    ///
+    /// Reads `float32` and every quantized type glTF 2.1 allows, converting to
+    /// `f32`; see [`accessor::dequantize`].
     pub fn read_positions(&self) -> Option<util::ReadPositions<'s>> {
         self.primitive
             .get(&Semantic::Positions)
-            .and_then(|accessor| accessor::Iter::new(accessor, self.get_buffer_data.clone()))
+            .and_then(|a| accessor::dequantize::Dequantize3::new(a, self.get_buffer_data.clone()))
     }
 
     /// Visits the vertex normals of a primitive.
+    ///
+    /// Reads `float32`, `snorm8` and `snorm16`, and the other quantized types
+    /// besides; see [`accessor::dequantize`].
     pub fn read_normals(&self) -> Option<util::ReadNormals<'s>> {
         self.primitive
             .get(&Semantic::Normals)
-            .and_then(|accessor| accessor::Iter::new(accessor, self.get_buffer_data.clone()))
+            .and_then(|a| accessor::dequantize::Dequantize3::new(a, self.get_buffer_data.clone()))
     }
 
     /// Visits the vertex tangents of a primitive.
+    ///
+    /// Reads `float32`, `snorm8` and `snorm16`, and the other quantized types
+    /// besides; see [`accessor::dequantize`].
     pub fn read_tangents(&self) -> Option<util::ReadTangents<'s>> {
         self.primitive
             .get(&Semantic::Tangents)
-            .and_then(|accessor| accessor::Iter::new(accessor, self.get_buffer_data.clone()))
+            .and_then(|a| accessor::dequantize::Dequantize4::new(a, self.get_buffer_data.clone()))
     }
 
     /// Visits the vertex colors of a primitive.
@@ -440,13 +449,23 @@ where
         self.primitive
             .get(&Semantic::TexCoords(set))
             .and_then(|accessor| match accessor.component_type()? {
-                DataType::U8 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
-                    .map(ReadTexCoords::U8),
-                DataType::U16 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
-                    .map(ReadTexCoords::U16),
+                // `unorm8` and `unorm16` were the only integer texture
+                // coordinates glTF 2.0 had, and both were normalized; they
+                // keep their own variants, so what they read is untouched.
+                DataType::U8 if accessor.is_normalized() => {
+                    accessor::Iter::new(accessor, self.get_buffer_data.clone())
+                        .map(ReadTexCoords::U8)
+                }
+                DataType::U16 if accessor.is_normalized() => {
+                    accessor::Iter::new(accessor, self.get_buffer_data.clone())
+                        .map(ReadTexCoords::U16)
+                }
                 DataType::F32 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                     .map(ReadTexCoords::F32),
-                _ => None,
+                // Everything glTF 2.1 adds, and plain `uint8`/`uint16`, which
+                // 2.1 allows unnormalized.
+                _ => accessor::dequantize::Dequantize2::new(accessor, self.get_buffer_data.clone())
+                    .map(ReadTexCoords::Dequantized),
             })
     }
 

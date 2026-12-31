@@ -29,6 +29,10 @@ byteorder = "1.3"
 gltf-json = { path = "gltf-json", version = "=1.4.1" }
 urlencoding = { optional = true, version = "2.1" }
 serde_json = { features = ["raw_value"], version = "1.0" }
+# IEEE 754 binary16, which glTF 2.1 adds as a component type. The
+# conversion is small and easy to get subtly wrong; this is the crate the
+# Rust numeric ecosystem uses for it.
+half = { version = "2", default-features = false }
 
 [dependencies.image]
 default-features = false
