@@ -270,7 +270,20 @@ pub struct Gltf {
     pub document: Document,
 
     /// The glTF binary payload in the case of binary glTF.
+    ///
+    /// The first readable `BIN` chunk. A glTF 2.1 container may hold several,
+    /// in any order, and a buffer names the one it wants with `chunk`; reach
+    /// the rest through `chunks`.
     pub blob: Option<Vec<u8>>,
+
+    /// Every chunk of the container, in file order, when this was read from
+    /// binary glTF.
+    ///
+    /// New in glTF 2.1, whose `buffer.chunk` indexes this. Empty for a glTF
+    /// read as JSON, which has no container at all. Kept here rather than
+    /// discarded so that resolving a buffer does not mean parsing the
+    /// container a second time.
+    pub chunks: Vec<binary::Chunk<'static>>,
 }
 
 /// glTF JSON wrapper.
@@ -297,18 +310,32 @@ impl Gltf {
         let mut magic = [0u8; 4];
         reader.read_exact(&mut magic)?;
         reader.seek(io::SeekFrom::Current(-4))?;
-        let (json, blob): (json::Root, Option<Vec<u8>>);
+        let (json, blob, chunks): (json::Root, Option<Vec<u8>>, Vec<binary::Chunk<'static>>);
         if magic.starts_with(b"glTF") {
             let mut glb = Glb::from_reader(reader)?;
             // TODO: use `json::from_reader` instead of `json::from_slice`
             json = json::deserialize::from_slice(&glb.json)?;
             blob = glb.bin.take().map(|x| x.into_owned());
+            chunks = glb
+                .chunks
+                .into_iter()
+                .map(|c| binary::Chunk {
+                    ty: c.ty,
+                    encoding: c.encoding,
+                    data: c.data.into_owned().into(),
+                })
+                .collect();
         } else {
             json = json::deserialize::from_reader(reader)?;
             blob = None;
+            chunks = Vec::new();
         };
         let document = Document::from_json_without_validation(json);
-        Ok(Gltf { document, blob })
+        Ok(Gltf {
+            document,
+            blob,
+            chunks,
+        })
     }
 
     /// Loads glTF from a reader.
@@ -324,17 +351,31 @@ impl Gltf {
     /// Loads glTF from a slice of bytes without performing validation
     /// checks.
     pub fn from_slice_without_validation(slice: &[u8]) -> Result<Self> {
-        let (json, blob): (json::Root, Option<Vec<u8>>);
+        let (json, blob, chunks): (json::Root, Option<Vec<u8>>, Vec<binary::Chunk<'static>>);
         if slice.starts_with(b"glTF") {
             let mut glb = Glb::from_slice(slice)?;
             json = json::deserialize::from_slice(&glb.json)?;
             blob = glb.bin.take().map(|x| x.into_owned());
+            chunks = glb
+                .chunks
+                .into_iter()
+                .map(|c| binary::Chunk {
+                    ty: c.ty,
+                    encoding: c.encoding,
+                    data: c.data.into_owned().into(),
+                })
+                .collect();
         } else {
             json = json::deserialize::from_slice(slice)?;
             blob = None;
+            chunks = Vec::new();
         };
         let document = Document::from_json_without_validation(json);
-        Ok(Gltf { document, blob })
+        Ok(Gltf {
+            document,
+            blob,
+            chunks,
+        })
     }
 
     /// Loads glTF from a slice of bytes.
