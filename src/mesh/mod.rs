@@ -276,8 +276,27 @@ impl<'a> Primitive<'a> {
     }
 
     /// The type of primitives to render.
+    ///
+    /// # Panics
+    ///
+    /// Panics on a topology this crate does not know. glTF 2.1 allows a
+    /// "Custom Topology Type" — any integer — so that is well-formed JSON, and
+    /// a document read with
+    /// [`Gltf::from_slice_without_validation`](crate::Gltf::from_slice_without_validation)
+    /// is never checked. Prefer [`Primitive::try_mode`].
     pub fn mode(&self) -> Mode {
         self.json.mode.unwrap()
+    }
+
+    /// The type of primitives to render, or `None` for a topology this crate
+    /// does not know.
+    ///
+    /// Unlike [`Primitive::mode`] this never panics.
+    pub fn try_mode(&self) -> Option<Mode> {
+        match self.json.mode {
+            json::validation::Checked::Valid(mode) => Some(mode),
+            json::validation::Checked::Invalid => None,
+        }
     }
 
     /// Returns an `Iterator` that visits the morph targets of the primitive.
@@ -361,7 +380,7 @@ where
         self.primitive
             .get(&Semantic::Colors(set))
             .and_then(
-                |accessor| match (accessor.data_type(), accessor.dimensions()) {
+                |accessor| match (accessor.component_type()?, accessor.try_dimensions()?) {
                     (U8, Vec3) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                         .map(ReadColors::RgbU8),
                     (U16, Vec3) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
@@ -374,7 +393,7 @@ where
                         .map(ReadColors::RgbaU16),
                     (F32, Vec4) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                         .map(ReadColors::RgbaF32),
-                    _ => unreachable!(),
+                    _ => None,
                 },
             )
     }
@@ -385,7 +404,7 @@ where
         use accessor::DataType;
         self.primitive
             .indices()
-            .and_then(|accessor| match accessor.data_type() {
+            .and_then(|accessor| match accessor.component_type()? {
                 DataType::U8 => {
                     accessor::Iter::new(accessor, self.get_buffer_data.clone()).map(ReadIndices::U8)
                 }
@@ -393,7 +412,7 @@ where
                     .map(ReadIndices::U16),
                 DataType::U32 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                     .map(ReadIndices::U32),
-                _ => unreachable!(),
+                _ => None,
             })
     }
 
@@ -403,14 +422,14 @@ where
         use accessor::DataType;
         self.primitive
             .get(&Semantic::Joints(set))
-            .and_then(|accessor| match accessor.data_type() {
+            .and_then(|accessor| match accessor.component_type()? {
                 DataType::U8 => {
                     accessor::Iter::new(accessor, self.get_buffer_data.clone()).map(ReadJoints::U8)
                 }
                 DataType::U16 => {
                     accessor::Iter::new(accessor, self.get_buffer_data.clone()).map(ReadJoints::U16)
                 }
-                _ => unreachable!(),
+                _ => None,
             })
     }
 
@@ -420,14 +439,14 @@ where
         use accessor::DataType;
         self.primitive
             .get(&Semantic::TexCoords(set))
-            .and_then(|accessor| match accessor.data_type() {
+            .and_then(|accessor| match accessor.component_type()? {
                 DataType::U8 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                     .map(ReadTexCoords::U8),
                 DataType::U16 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                     .map(ReadTexCoords::U16),
                 DataType::F32 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                     .map(ReadTexCoords::F32),
-                _ => unreachable!(),
+                _ => None,
             })
     }
 
@@ -437,7 +456,7 @@ where
         use self::util::ReadWeights;
         self.primitive
             .get(&Semantic::Weights(set))
-            .and_then(|accessor| match accessor.data_type() {
+            .and_then(|accessor| match accessor.component_type()? {
                 DataType::U8 => {
                     accessor::Iter::new(accessor, self.get_buffer_data.clone()).map(ReadWeights::U8)
                 }
@@ -445,7 +464,7 @@ where
                     .map(ReadWeights::U16),
                 DataType::F32 => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                     .map(ReadWeights::F32),
-                _ => unreachable!(),
+                _ => None,
             })
     }
 

@@ -323,10 +323,23 @@ impl<'a, T: Item> ItemIter<'a, T> {
 
 impl<'a, 's, T: Item> Iter<'s, T> {
     /// Constructor.
+    ///
+    /// Returns `None` when `T` is not the shape the accessor describes: one
+    /// element of the accessor must be exactly as wide as `T`. Without that
+    /// check a quantized attribute — `unorm16` positions, say — is read as
+    /// though it held `[f32; 3]`, which yields either nothing or nonsense
+    /// depending only on how the buffer view happens to be laid out. glTF 2.0
+    /// allowed one component type per semantic, so the mismatch could not
+    /// arise from a valid file and the check was a `debug_assert`; glTF 2.1
+    /// makes several types valid per semantic, and a document read without
+    /// validation was never guarded at all.
     pub fn new<F>(accessor: super::Accessor<'a>, get_buffer_data: F) -> Option<Iter<'s, T>>
     where
         F: Clone + Fn(buffer::Buffer<'a>) -> Option<&'s [u8]>,
     {
+        if accessor.try_size()? != mem::size_of::<T>() || mem::size_of::<T>() == 0 {
+            return None;
+        }
         match accessor.sparse() {
             Some(sparse) => {
                 // Using `if let` here instead of map to preserve the early return behavior.
@@ -354,7 +367,8 @@ impl<'a, 's, T: Item> Iter<'s, T> {
 
                 let index_iter = {
                     let view = indices.view();
-                    let index_size = indices.index_type().size();
+                    let index_type = indices.try_index_type()?;
+                    let index_size = index_type.size();
                     let stride = view.stride().unwrap_or(index_size);
 
                     let subslice = if sparse_count == 0 {
@@ -366,7 +380,7 @@ impl<'a, 's, T: Item> Iter<'s, T> {
                             .and_then(|slice| slice.get(start..end))?
                     };
 
-                    match indices.index_type() {
+                    match index_type {
                         accessor::sparse::IndexType::U8 => {
                             SparseIndicesIter::U8(ItemIter::new(subslice, stride))
                         }
@@ -400,8 +414,9 @@ impl<'a, 's, T: Item> Iter<'s, T> {
                 )))
             }
             None => {
-                debug_assert_eq!(mem::size_of::<T>(), accessor.size());
-                debug_assert!(mem::size_of::<T>() > 0);
+                // Both of these are checked at the top of `new`, which reports
+                // a mismatch rather than panicking: `Accessor::size` itself
+                // panics on a component type this crate does not know.
 
                 if let Some(view) = accessor.view() {
                     let stride = view.stride().unwrap_or(mem::size_of::<T>());
