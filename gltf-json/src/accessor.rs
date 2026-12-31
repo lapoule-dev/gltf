@@ -7,20 +7,36 @@ use serde_json::Value;
 use std::fmt;
 
 /// The component data type.
+///
+/// The variants after `F32` were added by glTF 2.1, which names its component
+/// types `sint8`, `unorm16`, `float64` and so on rather than after the GL
+/// enumerants. Whether an integer type is read as an integer or as a
+/// normalized real is not part of the type: it is
+/// [`Accessor::normalized`](crate::Accessor::normalized).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
 pub enum ComponentType {
-    /// Corresponds to `GL_BYTE`.
+    /// Corresponds to `GL_BYTE`; glTF 2.1 `sint8` or `snorm8`.
     I8 = 1,
-    /// Corresponds to `GL_UNSIGNED_BYTE`.
+    /// Corresponds to `GL_UNSIGNED_BYTE`; glTF 2.1 `uint8` or `unorm8`.
     U8,
-    /// Corresponds to `GL_SHORT`.
+    /// Corresponds to `GL_SHORT`; glTF 2.1 `sint16` or `snorm16`.
     I16,
-    /// Corresponds to `GL_UNSIGNED_SHORT`.
+    /// Corresponds to `GL_UNSIGNED_SHORT`; glTF 2.1 `uint16` or `unorm16`.
     U16,
-    /// Corresponds to `GL_UNSIGNED_INT`.
+    /// Corresponds to `GL_UNSIGNED_INT`; glTF 2.1 `uint32`.
     U32,
-    /// Corresponds to `GL_FLOAT`.
+    /// Corresponds to `GL_FLOAT`; glTF 2.1 `float32`.
     F32,
+    /// glTF 2.1 `sint32`. Corresponds to `GL_INT`, which glTF 2.0 excluded.
+    I32,
+    /// glTF 2.1 `float64`: IEEE 754 binary64.
+    F64,
+    /// glTF 2.1 `float16`: IEEE 754 binary16.
+    F16,
+    /// glTF 2.1 `sint64`.
+    I64,
+    /// glTF 2.1 `uint64`.
+    U64,
 }
 
 /// Specifies whether an attribute, vector, or matrix.
@@ -60,7 +76,25 @@ pub const UNSIGNED_INT: u32 = 5125;
 /// Corresponds to `GL_FLOAT`.
 pub const FLOAT: u32 = 5126;
 
+/// glTF 2.1 `sint32`; corresponds to `GL_INT`.
+pub const INT: u32 = 5124;
+
+/// glTF 2.1 `float64`: IEEE 754 binary64.
+pub const FLOAT64: u32 = 5130;
+
+/// glTF 2.1 `float16`: IEEE 754 binary16.
+pub const FLOAT16: u32 = 5131;
+
+/// glTF 2.1 `sint64`.
+pub const INT64: u32 = 5134;
+
+/// glTF 2.1 `uint64`.
+pub const UNSIGNED_INT64: u32 = 5135;
+
 /// All valid generic vertex attribute component types.
+///
+/// The last five were added by glTF 2.1. The codes 5127-5129 and 5132-5133
+/// are deliberately absent: the specification does not define them.
 pub const VALID_COMPONENT_TYPES: &[u32] = &[
     BYTE,
     UNSIGNED_BYTE,
@@ -68,10 +102,22 @@ pub const VALID_COMPONENT_TYPES: &[u32] = &[
     UNSIGNED_SHORT,
     UNSIGNED_INT,
     FLOAT,
+    INT,
+    FLOAT64,
+    FLOAT16,
+    INT64,
+    UNSIGNED_INT64,
 ];
 
 /// All valid index component types.
 pub const VALID_INDEX_TYPES: &[u32] = &[UNSIGNED_BYTE, UNSIGNED_SHORT, UNSIGNED_INT];
+
+/// The component types for which `normalized` may be `true`.
+///
+/// glTF 2.1: `normalized` "**MUST NOT** be true" for `sint32`, `uint32`,
+/// `float32`, `float64`, `float16`, `sint64` or `uint64` — only the 8- and
+/// 16-bit integer types may be normalized.
+pub const VALID_NORMALIZED_TYPES: &[u32] = &[BYTE, UNSIGNED_BYTE, SHORT, UNSIGNED_SHORT];
 
 /// All valid accessor types.
 pub const VALID_ACCESSOR_TYPES: &[&str] =
@@ -270,6 +316,15 @@ impl<'de> de::Deserialize<'de> for Checked<GenericComponentType> {
                     UNSIGNED_SHORT => Valid(GenericComponentType(U16)),
                     UNSIGNED_INT => Valid(GenericComponentType(U32)),
                     FLOAT => Valid(GenericComponentType(F32)),
+                    // glTF 2.1.
+                    INT => Valid(GenericComponentType(I32)),
+                    FLOAT64 => Valid(GenericComponentType(F64)),
+                    FLOAT16 => Valid(GenericComponentType(F16)),
+                    INT64 => Valid(GenericComponentType(I64)),
+                    UNSIGNED_INT64 => Valid(GenericComponentType(U64)),
+                    // glTF 2.1 allows a "Custom Component Type": any other
+                    // integer is well-formed JSON that this crate cannot read.
+                    // `Invalid` says exactly that, and never panics.
                     _ => Invalid,
                 })
             }
@@ -367,12 +422,17 @@ impl ComponentType {
         use self::ComponentType::*;
         match *self {
             I8 | U8 => 1,
-            I16 | U16 => 2,
-            F32 | U32 => 4,
+            I16 | U16 | F16 => 2,
+            F32 | U32 | I32 => 4,
+            F64 | I64 | U64 => 8,
         }
     }
 
     /// Returns the corresponding `GLenum`.
+    ///
+    /// The types glTF 2.1 added have no GL enumerant; the value returned for
+    /// them is the component type code the specification gives, which is what
+    /// the JSON carries.
     pub fn as_gl_enum(self) -> u32 {
         match self {
             ComponentType::I8 => BYTE,
@@ -381,7 +441,20 @@ impl ComponentType {
             ComponentType::U16 => UNSIGNED_SHORT,
             ComponentType::U32 => UNSIGNED_INT,
             ComponentType::F32 => FLOAT,
+            ComponentType::I32 => INT,
+            ComponentType::F64 => FLOAT64,
+            ComponentType::F16 => FLOAT16,
+            ComponentType::I64 => INT64,
+            ComponentType::U64 => UNSIGNED_INT64,
         }
+    }
+
+    /// Whether `normalized` may be `true` for this component type.
+    ///
+    /// Only the 8- and 16-bit integer types may be normalized; glTF 2.1 says
+    /// `normalized` "**MUST NOT** be true" for every other type.
+    pub fn may_be_normalized(self) -> bool {
+        VALID_NORMALIZED_TYPES.contains(&self.as_gl_enum())
     }
 }
 
