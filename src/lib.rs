@@ -167,6 +167,9 @@ pub use self::import::import;
 pub use self::import::import_buffers;
 #[cfg(feature = "import")]
 #[doc(inline)]
+pub use self::import::import_buffers_from_chunks;
+#[cfg(feature = "import")]
+#[doc(inline)]
 pub use self::import::import_images;
 #[cfg(feature = "import")]
 #[doc(inline)]
