@@ -150,24 +150,25 @@ pub fn import_buffers(
 /// Import buffer data from a binary glTF that may carry several chunks.
 ///
 /// glTF 2.1's container holds any number of `BIN` chunks, in any order, and a
-/// buffer names the one it wants with `chunk`. Use this where the container
-/// is to hand; [`import_buffers`] is the version-2 shape of the same thing
-/// and stays correct for a file whose buffers use the implicit chunk.
+/// buffer names the one it wants with `chunk`. Pass `Gltf::chunks`, or the
+/// chunks of a [`Glb`](crate::binary::Glb); [`import_buffers`] is the
+/// version-2 shape of the same thing and stays correct for a file whose
+/// buffers use the implicit chunk.
 ///
 /// A chunk whose encoding this crate does not know is refused rather than
 /// handed over as though it were plain bytes.
 pub fn import_buffers_from_chunks(
     document: &Document,
     base: Option<&Path>,
-    glb: &crate::binary::Glb<'_>,
+    chunks: &[crate::binary::Chunk<'_>],
 ) -> Result<Vec<buffer::Data>> {
     let mut buffers = Vec::new();
     for buffer in document.buffers() {
         let mut data = match buffer.source() {
             buffer::Source::Uri(uri) => Scheme::read(base, uri)?,
             // A buffer that names no chunk refers to chunk 1.
-            buffer::Source::Bin => chunk_bytes(glb, 1)?,
-            buffer::Source::Chunk(index) => chunk_bytes(glb, index)?,
+            buffer::Source::Bin => chunk_bytes(chunks, 1)?,
+            buffer::Source::Chunk(index) => chunk_bytes(chunks, index)?,
         };
         while data.len() % 4 != 0 {
             data.push(0);
@@ -185,10 +186,10 @@ pub fn import_buffers_from_chunks(
 }
 
 /// The bytes of chunk `index`, refused when it is absent or encoded.
-fn chunk_bytes(glb: &crate::binary::Glb<'_>, index: usize) -> Result<Vec<u8>> {
+fn chunk_bytes(chunks: &[crate::binary::Chunk<'_>], index: usize) -> Result<Vec<u8>> {
     // A version 2 container is parsed into chunks too, so chunk 1 is its
     // `BIN` chunk and this is the same answer `blob` would have given.
-    let chunk = glb.chunk(index).ok_or(Error::MissingChunk(index))?;
+    let chunk = chunks.get(index).ok_or(Error::MissingChunk(index))?;
     if !chunk.is_plain() {
         return Err(Error::MissingChunk(index));
     }
@@ -299,7 +300,14 @@ pub fn import_images(
     Ok(images)
 }
 
-fn import_impl(Gltf { document, blob }: Gltf, base: Option<&Path>) -> Result<Import> {
+fn import_impl(
+    Gltf {
+        document,
+        blob,
+        chunks: _,
+    }: Gltf,
+    base: Option<&Path>,
+) -> Result<Import> {
     let buffer_data = import_buffers(&document, base, blob)?;
     let image_data = import_images(&document, base, &buffer_data)?;
     let import = (document, buffer_data, image_data);
