@@ -609,3 +609,41 @@ fn the_main_json_chunk_is_there_to_read() {
         "a glTF read as JSON has no container at all"
     );
 }
+
+/// An extension's emissive strength overrides the core property.
+///
+/// The specification has an extension's property override the core one of the
+/// same name, and a glTF 2.0 asset has nowhere else to put it. Reading only
+/// the core property made a 2.0 asset that carries the extension emit nothing
+/// extra at all.
+#[cfg(feature = "KHR_materials_emissive_strength")]
+#[test]
+fn the_extension_overrides_the_core_emissive_strength() {
+    let gltf = read(serde_json::json!({
+        "asset": { "version": "2.0" },
+        "materials": [
+            { "extensions": { "KHR_materials_emissive_strength": { "emissiveStrength": 4.0 } } },
+            {
+                "emissiveStrength": 2.0,
+                "extensions": { "KHR_materials_emissive_strength": { "emissiveStrength": 7.0 } },
+            },
+            { "emissiveStrength": 3.0 },
+            { "extensions": { "KHR_materials_emissive_strength": { "emissiveStrength": -1.0 } } },
+        ],
+    }));
+    let strengths: Vec<f32> = gltf.materials().map(|m| m.emissive_strength()).collect();
+
+    assert_eq!(
+        strengths,
+        [4.0, 7.0, 3.0, 1.0],
+        "the extension where there is one, the core where there is not, \
+         and the default for a value the schema does not allow"
+    );
+    assert_eq!(
+        gltf.materials()
+            .map(|m| m.emissive_strength_from_extension())
+            .collect::<Vec<_>>(),
+        [Some(4.0), Some(7.0), None, Some(-1.0)],
+        "and the raw extension value is still reachable"
+    );
+}

@@ -153,10 +153,13 @@ impl<'a> Material<'a> {
         self.json.extensions.as_ref()?.ior.as_ref().map(|x| x.ior.0)
     }
 
-    /// Parameter value that adjusts the strength of emissive material properties
+    /// The strength `KHR_materials_emissive_strength` declares, if it does.
+    ///
+    /// The raw extension property, for a caller that must tell where the value
+    /// came from. [`Material::emissive_strength`] is the effective one.
     #[cfg(feature = "KHR_materials_emissive_strength")]
     #[cfg_attr(docsrs, doc(cfg(feature = "KHR_materials_emissive_strength")))]
-    pub fn emissive_strength(&self) -> Option<f32> {
+    pub fn emissive_strength_from_extension(&self) -> Option<f32> {
         self.json
             .extensions
             .as_ref()?
@@ -281,10 +284,23 @@ impl<'a> Material<'a> {
     /// value, which the specification does not allow: that is a file meaning
     /// something else, not a strength that was too strong.
     ///
-    /// This reads the core property only. A 2.0 asset that carries the
-    /// extension puts its value in `extensions`, and an extension's property
-    /// overrides the core one of the same name.
+    /// The effective value, whichever of the two the asset wrote. A glTF 2.0
+    /// asset puts it in `extensions`, and the specification has an extension's
+    /// property override the core one of the same name, so the extension is
+    /// read first where this crate was built with it.
     pub fn emissive_strength(&self) -> f32 {
+        #[cfg(feature = "KHR_materials_emissive_strength")]
+        if let Some(strength) = self.emissive_strength_from_extension() {
+            // The extension's own schema allows no negative or non-finite
+            // value either, and a file meaning something else is not a
+            // strength: it reads as the default, exactly as the core property
+            // does below.
+            return if strength.is_finite() && strength >= 0.0 {
+                strength
+            } else {
+                1.0
+            };
+        }
         self.json
             .emissive_strength
             .and_then(json::material::EmissiveStrength::get)
