@@ -154,7 +154,7 @@ where
             Property::Translation => {
                 Iter::new(output, self.get_buffer_data.clone()).map(ReadOutputs::Translations)
             }
-            Property::Rotation => match output.data_type() {
+            Property::Rotation => match output.component_type()? {
                 DataType::I8 => Iter::new(output, self.get_buffer_data.clone())
                     .map(|x| ReadOutputs::Rotations(Rotations::I8(x))),
                 DataType::U8 => Iter::new(output, self.get_buffer_data.clone())
@@ -165,12 +165,12 @@ where
                     .map(|x| ReadOutputs::Rotations(Rotations::U16(x))),
                 DataType::F32 => Iter::new(output, self.get_buffer_data.clone())
                     .map(|x| ReadOutputs::Rotations(Rotations::F32(x))),
-                _ => unreachable!(),
+                _ => None,
             },
             Property::Scale => {
                 Iter::new(output, self.get_buffer_data.clone()).map(ReadOutputs::Scales)
             }
-            Property::MorphTargetWeights => match output.data_type() {
+            Property::MorphTargetWeights => match output.component_type()? {
                 DataType::I8 => Iter::new(output, self.get_buffer_data.clone())
                     .map(|x| ReadOutputs::MorphTargetWeights(MorphTargetWeights::I8(x))),
                 DataType::U8 => Iter::new(output, self.get_buffer_data.clone())
@@ -181,7 +181,7 @@ where
                     .map(|x| ReadOutputs::MorphTargetWeights(MorphTargetWeights::U16(x))),
                 DataType::F32 => Iter::new(output, self.get_buffer_data.clone())
                     .map(|x| ReadOutputs::MorphTargetWeights(MorphTargetWeights::F32(x))),
-                _ => unreachable!(),
+                _ => None,
             },
             Property::Pointer => {
                 // Pointer-based channels target arbitrary properties whose data
