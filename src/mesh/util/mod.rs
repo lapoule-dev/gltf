@@ -59,6 +59,14 @@ pub enum ReadColors<'a> {
     RgbaU16(Iter<'a, [u16; 4]>),
     /// RGBA vertex color of type `[f32; 4]`.
     RgbaF32(Iter<'a, [f32; 4]>),
+    /// RGB vertex color in one of the signed or wider component types glTF
+    /// 2.1 allows, already converted to `[f32; 3]`.
+    ///
+    /// `unorm8`, `unorm16` and `float32` keep their own variants above, so
+    /// what they read is untouched.
+    RgbDequantized(crate::accessor::dequantize::Dequantize3<'a>),
+    /// RGBA vertex color, likewise.
+    RgbaDequantized(crate::accessor::dequantize::Dequantize4<'a>),
 }
 
 /// Index data.

@@ -388,23 +388,49 @@ where
         use accessor::Dimensions::{Vec3, Vec4};
         self.primitive
             .get(&Semantic::Colors(set))
-            .and_then(
-                |accessor| match (accessor.component_type()?, accessor.try_dimensions()?) {
-                    (U8, Vec3) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
-                        .map(ReadColors::RgbU8),
-                    (U16, Vec3) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
-                        .map(ReadColors::RgbU16),
+            .and_then(|accessor| {
+                let normalized = accessor.is_normalized();
+                match (accessor.component_type()?, accessor.try_dimensions()?) {
+                    // The three glTF 2.0 colour encodings, where the
+                    // integer ones were always normalized. They keep their
+                    // own variants, so what they read is untouched.
+                    (U8, Vec3) if normalized => {
+                        accessor::Iter::new(accessor, self.get_buffer_data.clone())
+                            .map(ReadColors::RgbU8)
+                    }
+                    (U16, Vec3) if normalized => {
+                        accessor::Iter::new(accessor, self.get_buffer_data.clone())
+                            .map(ReadColors::RgbU16)
+                    }
                     (F32, Vec3) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                         .map(ReadColors::RgbF32),
-                    (U8, Vec4) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
-                        .map(ReadColors::RgbaU8),
-                    (U16, Vec4) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
-                        .map(ReadColors::RgbaU16),
+                    (U8, Vec4) if normalized => {
+                        accessor::Iter::new(accessor, self.get_buffer_data.clone())
+                            .map(ReadColors::RgbaU8)
+                    }
+                    (U16, Vec4) if normalized => {
+                        accessor::Iter::new(accessor, self.get_buffer_data.clone())
+                            .map(ReadColors::RgbaU16)
+                    }
                     (F32, Vec4) => accessor::Iter::new(accessor, self.get_buffer_data.clone())
                         .map(ReadColors::RgbaF32),
+                    // Everything glTF 2.1 adds, and the 2.0 integers read
+                    // unnormalized, which 2.1 allows.
+                    (_, Vec3) => accessor::dequantize::Dequantize3::new(
+                        accessor,
+                        self.get_buffer_data.clone(),
+                    )
+                    .map(ReadColors::RgbDequantized),
+                    (_, Vec4) => accessor::dequantize::Dequantize4::new(
+                        accessor,
+                        self.get_buffer_data.clone(),
+                    )
+                    .map(ReadColors::RgbaDequantized),
+                    // A colour that is not three or four components is not
+                    // a colour.
                     _ => None,
-                },
-            )
+                }
+            })
     }
 
     /// Visits the vertex draw sequence of a primitive.
