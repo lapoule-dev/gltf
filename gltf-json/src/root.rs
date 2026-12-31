@@ -481,6 +481,9 @@ mod tests {
             byte_length: validation::USize64(1),
             #[cfg(feature = "names")]
             name: None,
+            // glTF 2.1: a buffer may name the container chunk it lives in
+            // instead of a URI.
+            chunk: None,
             uri: None,
             extensions: None,
             extras: Default::default(),
