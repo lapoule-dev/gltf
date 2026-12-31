@@ -519,8 +519,8 @@ fn buffers_resolve_from_bytes_the_caller_already_holds() {
     .expect("every buffer was answered");
 
     assert_eq!(buffers.len(), 2);
-    assert_eq!(buffers[0], [1, 2, 3, 4, 5, 6, 7, 8]);
-    assert_eq!(buffers[1], [9, 9, 9, 9]);
+    assert_eq!(&*buffers[0], &[1, 2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(&*buffers[1], &[9, 9, 9, 9]);
     assert_eq!(
         *asked.borrow(),
         ["geometry.bin", "more.bin"],
@@ -645,5 +645,54 @@ fn the_extension_overrides_the_core_emissive_strength() {
             .collect::<Vec<_>>(),
         [Some(4.0), Some(7.0), None, Some(-1.0)],
         "and the raw extension value is still reachable"
+    );
+}
+
+/// A buffer that came from a container chunk is not copied.
+///
+/// It was, and it was the most expensive thing resolving a buffer did: a large
+/// tile's `BIN` chunk is megabytes, and every one of them went through a
+/// `to_vec`. The container aligns its chunks to four bytes already, so there
+/// is nothing to pad and nothing to copy.
+#[test]
+fn a_buffer_from_a_chunk_is_borrowed_not_copied() {
+    let bin: Vec<u8> = (0..64u8).collect();
+    let json = serde_json::json!({
+        "asset": { "version": "2.0" },
+        "buffers": [{ "byteLength": 64 }],
+    });
+    let glb = glb_v2(&json.to_string().into_bytes(), &bin);
+    let doc = gltf::Gltf::from_slice_without_validation(&glb).expect("the document reads");
+
+    let buffers = gltf::resolve::buffers(&doc.document, &doc.chunks, |_| None)
+        .expect("the buffer is in the chunk");
+
+    assert!(
+        matches!(buffers[0], std::borrow::Cow::Borrowed(_)),
+        "the chunk's bytes are handed back as they are"
+    );
+    assert_eq!(&*buffers[0], &bin[..], "and they are the right bytes");
+}
+
+/// A buffer that needs padding is copied, because it has to be.
+///
+/// The borrow is an optimisation, not a promise: a buffer whose bytes do not
+/// reach a multiple of four is padded, and padding means owning.
+#[test]
+fn a_buffer_that_needs_padding_is_owned() {
+    let json = serde_json::json!({
+        "asset": { "version": "2.1" },
+        "buffers": [{ "uri": "odd.bin", "byteLength": 5 }],
+    });
+    let doc = gltf::Gltf::from_slice_without_validation(json.to_string().as_bytes())
+        .expect("the document reads");
+
+    let buffers = gltf::resolve::buffers(&doc.document, &doc.chunks, |_| Some(vec![1, 2, 3, 4, 5]))
+        .expect("five bytes, padded to eight");
+
+    assert_eq!(
+        &*buffers[0],
+        &[1, 2, 3, 4, 5, 0, 0, 0],
+        "padded with zeroes, as the importer pads"
     );
 }

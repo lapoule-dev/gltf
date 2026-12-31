@@ -121,7 +121,7 @@ fn attributes(c: &mut Criterion) {
             let buffers = gltf::resolve::buffers(&doc.document, &doc.chunks, |_| None)
                 .expect("every buffer is in a chunk")
                 .into_iter()
-                .map(gltf::buffer::Data)
+                .map(|b| gltf::buffer::Data(b.into_owned()))
                 .collect::<Vec<_>>();
 
             g.bench_function(format!("positions/{name}/{n}"), |b| {

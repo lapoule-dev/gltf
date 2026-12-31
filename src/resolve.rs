@@ -1,6 +1,7 @@
 // Resolving a document's payload from bytes the caller already holds.
 
 use crate::{binary, buffer, image, Document, Error, Result};
+use std::borrow::Cow;
 
 /// The bytes of chunk `index`, refused when it is absent or encoded.
 ///
@@ -21,23 +22,54 @@ pub(crate) fn chunk_bytes(chunks: &[binary::Chunk<'_>], index: usize) -> Result<
     Ok(chunk.data.to_vec())
 }
 
+/// The bytes of chunk `index` without copying them.
+///
+/// Same refusals as [`chunk_bytes`], which is this plus a copy.
+fn chunk_slice<'a>(chunks: &'a [binary::Chunk<'a>], index: usize) -> Result<&'a [u8]> {
+    let chunk = chunks.get(index).ok_or(Error::MissingChunk(index))?;
+    if !chunk.is_plain() {
+        return Err(Error::Binary(binary::Error::UnknownChunkEncoding {
+            ty: chunk.ty,
+            encoding: chunk.encoding,
+        }));
+    }
+    Ok(chunk.data.as_ref())
+}
+
 /// Brings a buffer's bytes up to what the document says they are.
 ///
 /// Padding to four bytes is what the specification allows a producer to leave
 /// off the end; a buffer shorter than its own `byteLength` after that is a
 /// buffer the accessors would read past.
-fn finish(mut data: Vec<u8>, buffer: &buffer::Buffer<'_>) -> Result<Vec<u8>> {
+///
+/// Borrowed bytes stay borrowed unless the padding is actually needed, which
+/// for a buffer that came from a container chunk it never is: the container
+/// aligns its chunks to four already. That is the whole of the saving -- a
+/// large tile's `BIN` chunk is megabytes, and copying it was the most
+/// expensive thing resolving a buffer did.
+fn finish<'a>(data: Cow<'a, [u8]>, buffer: &buffer::Buffer<'_>) -> Result<Cow<'a, [u8]>> {
+    let short = |len: usize| {
+        Err(Error::BufferLength {
+            buffer: buffer.index(),
+            expected: buffer.length(),
+            actual: len,
+        })
+    };
+    if data.len() % 4 == 0 {
+        return if data.len() < buffer.length() {
+            short(data.len())
+        } else {
+            Ok(data)
+        };
+    }
+    let mut data = data.into_owned();
     while data.len() % 4 != 0 {
         data.push(0);
     }
     if data.len() < buffer.length() {
-        return Err(Error::BufferLength {
-            buffer: buffer.index(),
-            expected: buffer.length(),
-            actual: data.len(),
-        });
+        return short(data.len());
     }
-    Ok(data)
+    Ok(Cow::Owned(data))
 }
 
 /// Every URI this document's buffers name, in buffer order.
@@ -80,23 +112,23 @@ pub fn image_uris<'a>(document: &'a Document) -> impl Iterator<Item = (usize, &'
 ///
 /// The padding and length rules are the importer's own, so a buffer resolved
 /// here and one resolved from a filesystem hold the same bytes.
-pub fn buffers<F>(
+pub fn buffers<'a, F>(
     document: &Document,
-    chunks: &[binary::Chunk<'_>],
+    chunks: &'a [binary::Chunk<'a>],
     mut fetched: F,
-) -> Result<Vec<Vec<u8>>>
+) -> Result<Vec<Cow<'a, [u8]>>>
 where
     F: FnMut(&str) -> Option<Vec<u8>>,
 {
     let mut buffers = Vec::new();
     for buffer in document.buffers() {
-        let data = match buffer.source() {
+        let data: Cow<'a, [u8]> = match buffer.source() {
             buffer::Source::Uri(uri) => {
-                fetched(uri).ok_or(Error::MissingExternalBuffer(buffer.index()))?
+                Cow::Owned(fetched(uri).ok_or(Error::MissingExternalBuffer(buffer.index()))?)
             }
             // A buffer that names no chunk refers to chunk 1.
-            buffer::Source::Bin => chunk_bytes(chunks, 1)?,
-            buffer::Source::Chunk(index) => chunk_bytes(chunks, index)?,
+            buffer::Source::Bin => Cow::Borrowed(chunk_slice(chunks, 1)?),
+            buffer::Source::Chunk(index) => Cow::Borrowed(chunk_slice(chunks, index)?),
         };
         buffers.push(finish(data, &buffer)?);
     }
