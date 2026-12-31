@@ -1,0 +1,91 @@
+# What reading a glTF costs, before and after a change.
+#
+# Reading it: on a pull request the job measures the base and the head in one
+# run, on one runner, and prints Criterion's own change figure per stage.
+#
+# Never compare two runs. The hardware behind `ubuntu-latest` varies by more
+# than anything worth optimising: measured across runs, `control/slice` -- which
+# no change in this crate can reach -- came out 43% faster for no reason.
+#
+# Read every figure against `control/slice`. It is the drift this instrument
+# cannot see below; a change smaller than it is not a change.
+#
+# It runs on demand and on a pull request that asks by carrying the `bench`
+# label. Not on every push: a benchmark is minutes of a runner, and this
+# repository shares them with its consumer.
+name: Bench
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+jobs:
+  bench:
+    if: >-
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'bench')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Both revisions are checked out below, in this job.
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: the base
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=2 origin \
+            '${{ github.event.pull_request.base.sha }}'
+          git checkout --detach '${{ github.event.pull_request.base.sha }}'
+          if ! cargo metadata --format-version 1 --no-deps \
+              | grep -q '"name":"decode"'; then
+            echo "the base has no decode bench: nothing to compare against"
+            echo "NO_BASE=1" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          cargo bench --bench decode -- --noplot --save-baseline base \
+            > /tmp/bench-base.log 2>&1
+
+      - name: the head, against the base
+        run: |
+          git checkout --detach '${{ github.sha }}'
+          if [ "${{ github.event_name }}" = 'pull_request' ] \
+              && [ -z "${NO_BASE:-}" ]; then
+            cargo bench --bench decode -- --noplot --baseline base \
+              > /tmp/bench.log 2>&1 || status=$?
+          else
+            cargo bench --bench decode -- --noplot \
+              > /tmp/bench.log 2>&1 || status=$?
+          fi
+          grep -E '^(gltf|  *time:|  *thrpt:|  *change:|  *(Performance|No change))' \
+            /tmp/bench.log || true
+          exit "${status:-0}"
+
+      - name: the figures
+        if: always()
+        run: |
+          {
+            echo '### Reading a glTF, stage by stage'
+            echo
+            echo 'Read every change against `control/slice`: it is this run'"'"'s own drift.'
+            if [ -n "${NO_BASE:-}" ]; then
+              echo
+              echo 'The base carries no `decode` bench: head only, no comparison.'
+            fi
+            echo '```'
+            grep -E '^(gltf|  *time:|  *thrpt:|  *change:|  *(Performance|No change))' \
+              /tmp/bench.log || echo 'the bench produced no figures'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench
+          path: |
+            /tmp/bench.log
+            /tmp/bench-base.log
+            target/criterion
+          if-no-files-found: ignore

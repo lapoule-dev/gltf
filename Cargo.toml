@@ -22,6 +22,11 @@ members = ["gltf-derive", "gltf-json"]
 [dev-dependencies]
 approx = "0.5"
 bytemuck = { version = "1.21.0", features = ["derive"] }
+criterion = "0.5"
+
+[[bench]]
+name = "decode"
+harness = false
 
 [dependencies]
 base64 = { optional = true, version = "0.13" }
