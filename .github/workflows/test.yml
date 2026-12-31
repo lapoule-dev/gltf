@@ -46,6 +46,8 @@ jobs:
       # header holds a `u64`. Both are deliberate breaks, which is why the
       # fork takes a major version -- a check that fails by design proves
       # nothing and hides the ones that do not.
+      # The check compares against what is published on crates.io. This
+      # branch declares a new major version, so it has an answer for it:
+      # the three breaking changes are the point, not an oversight.
       - name: Semantic versioning checks
-        if: github.ref_name != 'gltf-2-1'
         uses: obi1kenobi/cargo-semver-checks-action@v2
