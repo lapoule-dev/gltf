@@ -76,6 +76,9 @@ fn export(output: Output) {
     let buffer_length = triangle_vertices.len() * mem::size_of::<Vertex>();
     let buffer = root.push(json::Buffer {
         byte_length: USize64::from(buffer_length),
+        // glTF 2.1 lets a buffer name its container chunk. This example
+        // writes a glTF 2.0 asset, so the URI below is what locates it.
+        chunk: None,
         extensions: Default::default(),
         extras: Default::default(),
         name: None,
