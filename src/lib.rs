@@ -531,6 +531,70 @@ impl Document {
         }
     }
 
+    /// Returns an `Iterator` that visits the shapes of the glTF asset.
+    ///
+    /// New in glTF 2.1. The shapes are handed back as the JSON holds them: a
+    /// shape is a handful of numbers and a type name, and a renderer wants
+    /// them resolved against something -- see [`scene::Node::bounding_volume`]
+    /// for the one resolution this crate performs.
+    pub fn shapes(&self) -> std::slice::Iter<'_, json::shape::Shape> {
+        self.0.shapes.iter()
+    }
+
+    /// Returns an `Iterator` that visits the files the glTF asset refers to.
+    ///
+    /// New in glTF 2.1. Nothing is resolved: following a reference is I/O,
+    /// and a consumer alone knows what a URI means in its context and what it
+    /// will spend.
+    pub fn files(&self) -> std::slice::Iter<'_, json::file::File> {
+        self.0.files.iter()
+    }
+
+    /// Returns an `Iterator` that visits the glTF assets held in other files.
+    ///
+    /// New in glTF 2.1.
+    pub fn external_assets(&self) -> std::slice::Iter<'_, json::file::ExternalAsset> {
+        self.0.external_assets.iter()
+    }
+
+    /// The asset's unique identifiers, keyed by identifier.
+    ///
+    /// New in glTF 2.1. The keys come from a file: ask
+    /// [`json::unique_ids::UniqueIds::invalid`] before using one as a key, a
+    /// path or a filename.
+    pub fn unique_ids(&self) -> Option<&json::unique_ids::UniqueIds> {
+        self.0.unique_ids.as_ref()
+    }
+
+    /// The image that stands for the asset in a browser or a picker.
+    ///
+    /// New in glTF 2.1.
+    pub fn thumbnail(&self) -> Option<Image<'_>> {
+        let index = self.0.asset.thumbnail.as_ref()?;
+        self.images().nth(index.value())
+    }
+
+    /// The lowest glTF version this asset needs, as `asset.minVersion` gives
+    /// it, split into major and minor.
+    ///
+    /// `None` when the asset declares none, or when what it declares is not
+    /// two numbers separated by a dot.
+    pub fn min_version(&self) -> Option<(u32, u32)> {
+        let text = self.0.asset.min_version.as_deref()?;
+        let (major, minor) = text.split_once('.')?;
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    }
+
+    /// Whether this asset needs glTF 2.1 or later.
+    ///
+    /// This is the question that gates the features glTF 2.1 promoted out of
+    /// extensions, which activate on `minVersion` and **not** on `version`:
+    /// an asset that says `"version": "2.1"` and nothing else still means its
+    /// promoted features in their extension form.
+    pub fn targets_2_1(&self) -> bool {
+        matches!(self.min_version(), Some((major, minor)) if (major, minor) >= (2, 1))
+    }
+
     /// Returns an `Iterator` that visits the samplers of the glTF asset.
     pub fn samplers(&self) -> iter::Samplers<'_> {
         iter::Samplers {

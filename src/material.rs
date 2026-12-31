@@ -258,6 +258,26 @@ impl<'a> Material<'a> {
         self.json.emissive_factor.0
     }
 
+    /// A multiplier on the emissive factor, for a material that emits more
+    /// light than the factor alone can express.
+    ///
+    /// New in glTF 2.1, where it is the promotion of
+    /// `KHR_materials_emissive_strength`. Returns 1.0 when the material says
+    /// nothing, which is the glTF 2.0 behaviour, so a 2.0 asset reads exactly
+    /// as it did -- and also when the file gives a negative or non-finite
+    /// value, which the specification does not allow: that is a file meaning
+    /// something else, not a strength that was too strong.
+    ///
+    /// This reads the core property only. A 2.0 asset that carries the
+    /// extension puts its value in `extensions`, and an extension's property
+    /// overrides the core one of the same name.
+    pub fn emissive_strength(&self) -> f32 {
+        self.json
+            .emissive_strength
+            .and_then(json::material::EmissiveStrength::get)
+            .unwrap_or(1.0)
+    }
+
     /// Specifies whether the material is unlit.
     ///
     /// Returns `true` if the [`KHR_materials_unlit`] property was specified, in which

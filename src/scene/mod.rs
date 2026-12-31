@@ -254,6 +254,96 @@ impl<'a> Node<'a> {
             .map(|index| self.document.meshes().nth(index.value()).unwrap())
     }
 
+    /// Whether this node is drawn.
+    ///
+    /// New in glTF 2.1, where it is the promotion of `KHR_node_visibility`.
+    /// This is the node's own flag; visibility is **inherited**, so a node is
+    /// drawn only if this is true for it and for every ancestor. Use
+    /// [`Node::is_visible_in_tree`] to ask the inherited question.
+    ///
+    /// An invisible node still takes part in everything that is not drawing:
+    /// its transform still positions its children, its joints still skin, its
+    /// animations still run. It may not be cut out of the tree.
+    pub fn visible(&self) -> bool {
+        self.json.visible
+    }
+
+    /// Whether this node is drawn, its ancestors included.
+    ///
+    /// Walks up from `scene` to find this node; returns `None` when the node
+    /// is not in that scene at all, which is not the same answer as "not
+    /// drawn". A node reached by two paths is visible if either path is.
+    pub fn is_visible_in_tree(&self, scene: &Scene<'a>) -> Option<bool> {
+        fn walk(node: &Node<'_>, target: usize, visible: bool) -> Option<bool> {
+            let visible = visible && node.visible();
+            if node.index() == target {
+                return Some(visible);
+            }
+            // `max`, not the first hit: reached by two paths, the node is
+            // drawn if either path leaves it drawn.
+            node.children()
+                .filter_map(|child| walk(&child, target, visible))
+                .reduce(|a, b| a || b)
+        }
+        scene
+            .nodes()
+            .filter_map(|root| walk(&root, self.index(), true))
+            .reduce(|a, b| a || b)
+    }
+
+    /// The volume that contains this node and everything under it.
+    ///
+    /// New in glTF 2.1. The specification requires the volume to contain the
+    /// whole subtree, so a renderer may cull against it without reading any
+    /// geometry. Returns `None` when the node declares none, when the shape
+    /// it names is missing, or when that shape is not one a bounding volume
+    /// may be -- only a box and a sphere may.
+    pub fn bounding_volume(&self) -> Option<BoundingVolume> {
+        let volume = self.json.bounding_volume.as_ref()?;
+        let shape = self.document.shapes().nth(volume.shape.value())?;
+        let rotation = volume.rotation.unwrap_or([0.0, 0.0, 0.0, 1.0]);
+        let scale = volume.scale.unwrap_or([1.0, 1.0, 1.0]);
+        let translation = volume.translation.unwrap_or([0.0, 0.0, 0.0]);
+        match shape.type_.as_str() {
+            json::shape::kind::BOX => {
+                let size = shape.box_.as_ref()?.size;
+                Some(BoundingVolume::Box {
+                    half_extents: [
+                        size[0] * 0.5 * scale[0],
+                        size[1] * 0.5 * scale[1],
+                        size[2] * 0.5 * scale[2],
+                    ],
+                    rotation,
+                    translation,
+                })
+            }
+            json::shape::kind::SPHERE => {
+                // A sphere under a non-uniform scale is an ellipsoid, which
+                // this is not. The largest axis is taken, so the volume still
+                // contains the subtree: a bounding volume that is too small
+                // culls away geometry that should have drawn.
+                let radius = shape.sphere.as_ref()?.radius;
+                let widest = scale[0].abs().max(scale[1].abs()).max(scale[2].abs());
+                Some(BoundingVolume::Sphere {
+                    radius: radius * widest,
+                    translation,
+                })
+            }
+            // A capsule, a cylinder, a mesh, a plane, or a type an extension
+            // defined: carried by the file, but not a bounding volume.
+            _ => None,
+        }
+    }
+
+    /// The glTF asset held in another file that stands in for this node's
+    /// contents.
+    ///
+    /// New in glTF 2.1. A node that has one may not also have a mesh.
+    pub fn external_asset(&self) -> Option<&'a json::file::ExternalAsset> {
+        let index = self.json.external_asset.as_ref()?;
+        self.document.as_json().external_assets.get(index.value())
+    }
+
     /// Optional user-defined name for this object.
     #[cfg(feature = "names")]
     pub fn name(&self) -> Option<&'a str> {
@@ -742,4 +832,28 @@ mod tests {
             assert!((f64::from(f[3][1]) - y).abs() > 0.1);
         }
     }
+}
+
+/// A volume that contains a node and everything under it.
+///
+/// Both forms are in the node's own space, with the bounding volume's
+/// transform already applied; a consumer still applies the node's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BoundingVolume {
+    /// A box, aligned with its own axes after `rotation`.
+    Box {
+        /// Half the length of each side, scaled.
+        half_extents: [f32; 3],
+        /// The box's rotation, as a unit quaternion in the order x, y, z, w.
+        rotation: [f32; 4],
+        /// The box's centre.
+        translation: [f32; 3],
+    },
+    /// A sphere.
+    Sphere {
+        /// Its radius, scaled by the widest axis.
+        radius: f32,
+        /// Its centre.
+        translation: [f32; 3],
+    },
 }
