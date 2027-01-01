@@ -28,6 +28,14 @@ pub struct Asset {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_version: Option<String>,
 
+    /// An image that stands for the asset in a browser or a picker.
+    ///
+    /// New in glTF 2.1. The prose of the review draft does not describe it,
+    /// but `asset.schema.json` defines it as an index into `images`, so it is
+    /// read as one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<crate::Index<crate::Image>>,
+
     /// The glTF version of this asset.
     pub version: String,
 }
@@ -40,6 +48,7 @@ impl Default for Asset {
             extras: Default::default(),
             generator: None,
             min_version: None,
+            thumbnail: None,
             version: "2.0".to_string(),
         }
     }

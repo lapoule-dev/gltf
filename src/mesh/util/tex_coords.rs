@@ -56,6 +56,7 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadTexCoords::U8(ref mut i) => i.next().map(A::cast_u8),
             ReadTexCoords::U16(ref mut i) => i.next().map(A::cast_u16),
             ReadTexCoords::F32(ref mut i) => i.next().map(A::cast_f32),
+            ReadTexCoords::Dequantized(ref mut i) => i.next().map(A::cast_f32),
         }
     }
 
@@ -65,6 +66,7 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadTexCoords::U8(ref mut i) => i.nth(x).map(A::cast_u8),
             ReadTexCoords::U16(ref mut i) => i.nth(x).map(A::cast_u16),
             ReadTexCoords::F32(ref mut i) => i.nth(x).map(A::cast_f32),
+            ReadTexCoords::Dequantized(ref mut i) => i.nth(x).map(A::cast_f32),
         }
     }
 
@@ -73,6 +75,7 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadTexCoords::U8(i) => i.last().map(A::cast_u8),
             ReadTexCoords::U16(i) => i.last().map(A::cast_u16),
             ReadTexCoords::F32(i) => i.last().map(A::cast_f32),
+            ReadTexCoords::Dequantized(i) => i.last().map(A::cast_f32),
         }
     }
 
@@ -86,6 +89,7 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadTexCoords::U8(ref i) => i.size_hint(),
             ReadTexCoords::U16(ref i) => i.size_hint(),
             ReadTexCoords::F32(ref i) => i.size_hint(),
+            ReadTexCoords::Dequantized(ref i) => i.size_hint(),
         }
     }
 }

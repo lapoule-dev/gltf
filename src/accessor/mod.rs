@@ -68,6 +68,11 @@ use serde_json::{Map, Value};
 #[cfg_attr(docsrs, doc(cfg(feature = "utils")))]
 pub mod util;
 
+/// Reading a vertex attribute as `f32` whatever component type holds it.
+#[cfg(feature = "utils")]
+#[cfg_attr(docsrs, doc(cfg(feature = "utils")))]
+pub mod dequantize;
+
 /// Contains data structures for sparse storage.
 pub mod sparse;
 
@@ -108,8 +113,23 @@ impl<'a> Accessor<'a> {
     }
 
     /// Returns the size of each component that this accessor describes.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the accessor's component type is one this crate does not
+    /// know, which glTF 2.1 permits ("Custom Component Type"). Prefer
+    /// [`Accessor::try_size`], which reports that case instead.
     pub fn size(&self) -> usize {
         self.data_type().size() * self.dimensions().multiplicity()
+    }
+
+    /// The size of each component, or `None` for a component type or
+    /// dimensionality this crate does not know.
+    ///
+    /// Unlike [`Accessor::size`] this never panics, so it is safe on a
+    /// document read without validation.
+    pub fn try_size(&self) -> Option<usize> {
+        Some(self.component_type()?.size() * self.try_dimensions()?.multiplicity())
     }
 
     /// Returns the buffer view this accessor reads from.
@@ -137,8 +157,48 @@ impl<'a> Accessor<'a> {
     }
 
     /// Returns the data type of components in the attribute.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the component type is one this crate does not know. glTF
+    /// 2.1 explicitly allows a "Custom Component Type", and a document read
+    /// with [`Gltf::from_slice_without_validation`](crate::Gltf::from_slice_without_validation)
+    /// is never checked, so prefer [`Accessor::component_type`].
     pub fn data_type(&self) -> DataType {
         self.json.component_type.unwrap().0
+    }
+
+    /// The data type of the components, or `None` when it is one this crate
+    /// does not know.
+    ///
+    /// Unlike [`Accessor::data_type`] this never panics.
+    pub fn component_type(&self) -> Option<DataType> {
+        match self.json.component_type {
+            json::validation::Checked::Valid(ty) => Some(ty.0),
+            json::validation::Checked::Invalid => None,
+        }
+    }
+
+    /// The dimensionality of the elements, or `None` when it is one this
+    /// crate does not know (glTF 2.1 allows a "Custom Element Type").
+    ///
+    /// Unlike [`Accessor::dimensions`] this never panics.
+    pub fn try_dimensions(&self) -> Option<Dimensions> {
+        match self.json.type_ {
+            json::validation::Checked::Valid(ty) => Some(ty),
+            json::validation::Checked::Invalid => None,
+        }
+    }
+
+    /// Whether the integer components are normalized before use.
+    ///
+    /// Always `false` for a component type that may not be normalized, so a
+    /// reader may trust it without re-checking the type.
+    pub fn is_normalized(&self) -> bool {
+        self.json.normalized
+            && self
+                .component_type()
+                .is_some_and(DataType::may_be_normalized)
     }
 
     /// Returns extension data unknown to this crate version.

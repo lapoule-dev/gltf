@@ -65,8 +65,21 @@ impl<'a> Material<'a> {
     ///   destination areas and the rendered output is combined with the background
     ///   using the normal painting operation (i.e. the Porter and Duff over
     ///   operator).
+    ///
+    /// A value this crate does not know reads as `Opaque`, the
+    /// specification's own default. It used to panic, and a material is a
+    /// stranger's: refusing to draw a surface because its alpha mode is
+    /// spelled oddly is worse than drawing it opaque.
     pub fn alpha_mode(&self) -> AlphaMode {
-        self.json.alpha_mode.unwrap()
+        self.try_alpha_mode().unwrap_or(AlphaMode::Opaque)
+    }
+
+    /// The alpha mode, or `None` where it is a value this crate does not know.
+    pub fn try_alpha_mode(&self) -> Option<AlphaMode> {
+        match self.json.alpha_mode {
+            crate::json::validation::Checked::Valid(mode) => Some(mode),
+            crate::json::validation::Checked::Invalid => None,
+        }
     }
 
     /// Specifies whether the material is double-sided.
@@ -140,10 +153,13 @@ impl<'a> Material<'a> {
         self.json.extensions.as_ref()?.ior.as_ref().map(|x| x.ior.0)
     }
 
-    /// Parameter value that adjusts the strength of emissive material properties
+    /// The strength `KHR_materials_emissive_strength` declares, if it does.
+    ///
+    /// The raw extension property, for a caller that must tell where the value
+    /// came from. [`Material::emissive_strength`] is the effective one.
     #[cfg(feature = "KHR_materials_emissive_strength")]
     #[cfg_attr(docsrs, doc(cfg(feature = "KHR_materials_emissive_strength")))]
-    pub fn emissive_strength(&self) -> Option<f32> {
+    pub fn emissive_strength_from_extension(&self) -> Option<f32> {
         self.json
             .extensions
             .as_ref()?
@@ -216,9 +232,9 @@ impl<'a> Material<'a> {
     /// The normal vectors use OpenGL conventions where +X is right, +Y is up, and
     /// +Z points toward the viewer.
     pub fn normal_texture(&self) -> Option<NormalTexture<'a>> {
-        self.json.normal_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            NormalTexture::new(texture, json)
+        self.json.normal_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(NormalTexture::new(texture, json))
         })
     }
 
@@ -231,9 +247,9 @@ impl<'a> Material<'a> {
     /// If other channels are present (GBA), they are ignored for occlusion
     /// calculations.
     pub fn occlusion_texture(&self) -> Option<OcclusionTexture<'a>> {
-        self.json.occlusion_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            OcclusionTexture::new(texture, json)
+        self.json.occlusion_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(OcclusionTexture::new(texture, json))
         })
     }
 
@@ -245,9 +261,9 @@ impl<'a> Material<'a> {
     /// This texture contains RGB components in sRGB color space. If a fourth
     /// component (A) is present, it is ignored.
     pub fn emissive_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.emissive_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.emissive_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -256,6 +272,39 @@ impl<'a> Material<'a> {
     /// The default value is `[0.0, 0.0, 0.0]`.
     pub fn emissive_factor(&self) -> [f32; 3] {
         self.json.emissive_factor.0
+    }
+
+    /// A multiplier on the emissive factor, for a material that emits more
+    /// light than the factor alone can express.
+    ///
+    /// New in glTF 2.1, where it is the promotion of
+    /// `KHR_materials_emissive_strength`. Returns 1.0 when the material says
+    /// nothing, which is the glTF 2.0 behaviour, so a 2.0 asset reads exactly
+    /// as it did -- and also when the file gives a negative or non-finite
+    /// value, which the specification does not allow: that is a file meaning
+    /// something else, not a strength that was too strong.
+    ///
+    /// The effective value, whichever of the two the asset wrote. A glTF 2.0
+    /// asset puts it in `extensions`, and the specification has an extension's
+    /// property override the core one of the same name, so the extension is
+    /// read first where this crate was built with it.
+    pub fn emissive_strength(&self) -> f32 {
+        #[cfg(feature = "KHR_materials_emissive_strength")]
+        if let Some(strength) = self.emissive_strength_from_extension() {
+            // The extension's own schema allows no negative or non-finite
+            // value either, and a file meaning something else is not a
+            // strength: it reads as the default, exactly as the core property
+            // does below.
+            return if strength.is_finite() && strength >= 0.0 {
+                strength
+            } else {
+                1.0
+            };
+        }
+        self.json
+            .emissive_strength
+            .and_then(json::material::EmissiveStrength::get)
+            .unwrap_or(1.0)
     }
 
     /// Specifies whether the material is unlit.
@@ -308,9 +357,9 @@ impl<'a> PbrMetallicRoughness<'a> {
     /// Returns the base color texture. The texture contains RGB(A) components
     /// in sRGB color space.
     pub fn base_color_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.base_color_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.base_color_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -338,10 +387,13 @@ impl<'a> PbrMetallicRoughness<'a> {
     /// These values are linear. If other channels are present (R or A),
     /// they are ignored for metallic-roughness calculations.
     pub fn metallic_roughness_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.metallic_roughness_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
-        })
+        self.json
+            .metallic_roughness_texture
+            .as_ref()
+            .and_then(|json| {
+                let texture = self.document.textures().nth(json.index.value())?;
+                Some(texture::Info::new(texture, json))
+            })
     }
 
     /// Returns extension data unknown to this crate version.
@@ -398,9 +450,9 @@ impl<'a> Transmission<'a> {
 
     /// Returns the transmission texture.
     pub fn transmission_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.transmission_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.transmission_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -444,9 +496,9 @@ impl<'a> Volume<'a> {
     /// A texture that defines the thickness, stored in the G channel.
     /// This will be multiplied by `thickness_factor`. Range is [0, 1].
     pub fn thickness_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.thickness_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.thickness_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -500,9 +552,9 @@ impl<'a> Specular<'a> {
     /// stored in the alpha (`A`) channel. This will be multiplied by
     /// `specular_factor`.
     pub fn specular_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.specular_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.specular_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -515,9 +567,9 @@ impl<'a> Specular<'a> {
     /// stored in the `RGB` channels and encoded in sRGB. This texture
     /// will be multiplied by `specular_color_factor`.
     pub fn specular_color_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.specular_color_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.specular_color_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -559,9 +611,9 @@ impl<'a> PbrSpecularGlossiness<'a> {
 
     /// Returns the base color texture.
     pub fn diffuse_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.diffuse_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.diffuse_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -589,10 +641,13 @@ impl<'a> PbrSpecularGlossiness<'a> {
     /// components) and its glossiness (A component). The color values are in
     /// sRGB space.
     pub fn specular_glossiness_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.specular_glossiness_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
-        })
+        self.json
+            .specular_glossiness_texture
+            .as_ref()
+            .and_then(|json| {
+                let texture = self.document.textures().nth(json.index.value())?;
+                Some(texture::Info::new(texture, json))
+            })
     }
 
     /// Optional application specific data.
@@ -780,9 +835,9 @@ impl<'a> Clearcoat<'a> {
 
     /// Returns the clearcoat layer intensity texture.
     pub fn clearcoat_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.clearcoat_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.clearcoat_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -795,18 +850,24 @@ impl<'a> Clearcoat<'a> {
 
     /// Returns the clearcoat layer roughness texture.
     pub fn clearcoat_roughness_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.clearcoat_roughness_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
-        })
+        self.json
+            .clearcoat_roughness_texture
+            .as_ref()
+            .and_then(|json| {
+                let texture = self.document.textures().nth(json.index.value())?;
+                Some(texture::Info::new(texture, json))
+            })
     }
 
     /// Returns the clearcoat normal map texture.
     pub fn clearcoat_normal_texture(&self) -> Option<NormalTexture> {
-        self.json.clearcoat_normal_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            NormalTexture::new(texture, json)
-        })
+        self.json
+            .clearcoat_normal_texture
+            .as_ref()
+            .and_then(|json| {
+                let texture = self.document.textures().nth(json.index.value())?;
+                Some(NormalTexture::new(texture, json))
+            })
     }
 
     /// Optional application specific data.
@@ -845,9 +906,9 @@ impl<'a> Sheen<'a> {
 
     /// Returns the sheen layer color texture (sRGB).
     pub fn sheen_color_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.sheen_color_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.sheen_color_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 
@@ -860,9 +921,9 @@ impl<'a> Sheen<'a> {
 
     /// Returns the sheen layer roughness texture.
     pub fn sheen_roughness_texture(&self) -> Option<texture::Info<'a>> {
-        self.json.sheen_roughness_texture.as_ref().map(|json| {
-            let texture = self.document.textures().nth(json.index.value()).unwrap();
-            texture::Info::new(texture, json)
+        self.json.sheen_roughness_texture.as_ref().and_then(|json| {
+            let texture = self.document.textures().nth(json.index.value())?;
+            Some(texture::Info::new(texture, json))
         })
     }
 

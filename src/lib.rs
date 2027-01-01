@@ -114,6 +114,12 @@ mod import;
 /// Iterators for walking the glTF node hierarchy.
 pub mod iter;
 
+/// Resolving a document's payload from bytes the caller already holds.
+///
+/// Unlike the importer, nothing here does I/O, so it compiles and runs where
+/// there is no filesystem.
+pub mod resolve;
+
 /// Support for the `KHR_lights_punctual` extension.
 #[cfg(feature = "KHR_lights_punctual")]
 #[cfg_attr(docsrs, doc(cfg(feature = "KHR_lights_punctual")))]
@@ -165,6 +171,9 @@ pub use self::import::import;
 #[cfg(feature = "import")]
 #[doc(inline)]
 pub use self::import::import_buffers;
+#[cfg(feature = "import")]
+#[doc(inline)]
+pub use self::import::import_buffers_from_chunks;
 #[cfg(feature = "import")]
 #[doc(inline)]
 pub use self::import::import_images;
@@ -233,6 +242,18 @@ pub enum Error {
     #[cfg_attr(docsrs, doc(cfg(feature = "import")))]
     MissingBlob,
 
+    /// A buffer names a GLB chunk the container does not hold, or one whose
+    /// encoding this crate cannot read.
+    ///
+    /// New in glTF 2.1, whose container may carry several binary chunks.
+    MissingChunk(usize),
+
+    /// A buffer names a URI the caller supplied no bytes for.
+    ///
+    /// Only [`resolve::buffers`] reports this: the caller fetches, so only the
+    /// caller can say a file did not arrive.
+    MissingExternalBuffer(usize),
+
     /// An external file is referenced in a slice only import without path
     #[cfg(feature = "import")]
     #[cfg_attr(docsrs, doc(cfg(feature = "import")))]
@@ -264,7 +285,20 @@ pub struct Gltf {
     pub document: Document,
 
     /// The glTF binary payload in the case of binary glTF.
+    ///
+    /// The first readable `BIN` chunk. A glTF 2.1 container may hold several,
+    /// in any order, and a buffer names the one it wants with `chunk`; reach
+    /// the rest through `chunks`.
     pub blob: Option<Vec<u8>>,
+
+    /// Every chunk of the container, in file order, when this was read from
+    /// binary glTF.
+    ///
+    /// New in glTF 2.1, whose `buffer.chunk` indexes this. Empty for a glTF
+    /// read as JSON, which has no container at all. Kept here rather than
+    /// discarded so that resolving a buffer does not mean parsing the
+    /// container a second time.
+    pub chunks: Vec<binary::Chunk<'static>>,
 }
 
 /// glTF JSON wrapper.
@@ -291,18 +325,48 @@ impl Gltf {
         let mut magic = [0u8; 4];
         reader.read_exact(&mut magic)?;
         reader.seek(io::SeekFrom::Current(-4))?;
-        let (json, blob): (json::Root, Option<Vec<u8>>);
+        let (json, blob, chunks): (json::Root, Option<Vec<u8>>, Vec<binary::Chunk<'static>>);
         if magic.starts_with(b"glTF") {
             let mut glb = Glb::from_reader(reader)?;
             // TODO: use `json::from_reader` instead of `json::from_slice`
             json = json::deserialize::from_slice(&glb.json)?;
             blob = glb.bin.take().map(|x| x.into_owned());
+            chunks = glb
+                .chunks
+                .into_iter()
+                .map(|c| binary::Chunk {
+                    ty: c.ty,
+                    encoding: c.encoding,
+                    data: c.data.into_owned().into(),
+                })
+                .collect();
         } else {
             json = json::deserialize::from_reader(reader)?;
             blob = None;
+            chunks = Vec::new();
         };
         let document = Document::from_json_without_validation(json);
-        Ok(Gltf { document, blob })
+        Ok(Gltf {
+            document,
+            blob,
+            chunks,
+        })
+    }
+
+    /// The bytes of the document's main JSON chunk, when this was read from
+    /// binary glTF.
+    ///
+    /// The first readable `JSON` chunk, which glTF 2.1 defines as the main
+    /// one. `None` for a glTF read as JSON, which has no container.
+    ///
+    /// This is here so that a consumer wanting the raw JSON -- to read an
+    /// extension by name, say, which the typed model cannot do -- does not
+    /// split the container a second time to get it.
+    pub fn json_chunk(&self) -> Option<&[u8]> {
+        self.chunks
+            .iter()
+            .find(|c| c.is_json() && c.is_plain())
+            .map(|c| c.data.as_ref())
     }
 
     /// Loads glTF from a reader.
@@ -318,17 +382,31 @@ impl Gltf {
     /// Loads glTF from a slice of bytes without performing validation
     /// checks.
     pub fn from_slice_without_validation(slice: &[u8]) -> Result<Self> {
-        let (json, blob): (json::Root, Option<Vec<u8>>);
+        let (json, blob, chunks): (json::Root, Option<Vec<u8>>, Vec<binary::Chunk<'static>>);
         if slice.starts_with(b"glTF") {
             let mut glb = Glb::from_slice(slice)?;
             json = json::deserialize::from_slice(&glb.json)?;
             blob = glb.bin.take().map(|x| x.into_owned());
+            chunks = glb
+                .chunks
+                .into_iter()
+                .map(|c| binary::Chunk {
+                    ty: c.ty,
+                    encoding: c.encoding,
+                    data: c.data.into_owned().into(),
+                })
+                .collect();
         } else {
             json = json::deserialize::from_slice(slice)?;
             blob = None;
+            chunks = Vec::new();
         };
         let document = Document::from_json_without_validation(json);
-        Ok(Gltf { document, blob })
+        Ok(Gltf {
+            document,
+            blob,
+            chunks,
+        })
     }
 
     /// Loads glTF from a slice of bytes.
@@ -531,6 +609,70 @@ impl Document {
         }
     }
 
+    /// Returns an `Iterator` that visits the shapes of the glTF asset.
+    ///
+    /// New in glTF 2.1. The shapes are handed back as the JSON holds them: a
+    /// shape is a handful of numbers and a type name, and a renderer wants
+    /// them resolved against something -- see [`scene::Node::bounding_volume`]
+    /// for the one resolution this crate performs.
+    pub fn shapes(&self) -> std::slice::Iter<'_, json::shape::Shape> {
+        self.0.shapes.iter()
+    }
+
+    /// Returns an `Iterator` that visits the files the glTF asset refers to.
+    ///
+    /// New in glTF 2.1. Nothing is resolved: following a reference is I/O,
+    /// and a consumer alone knows what a URI means in its context and what it
+    /// will spend.
+    pub fn files(&self) -> std::slice::Iter<'_, json::file::File> {
+        self.0.files.iter()
+    }
+
+    /// Returns an `Iterator` that visits the glTF assets held in other files.
+    ///
+    /// New in glTF 2.1.
+    pub fn external_assets(&self) -> std::slice::Iter<'_, json::file::ExternalAsset> {
+        self.0.external_assets.iter()
+    }
+
+    /// The asset's unique identifiers, keyed by identifier.
+    ///
+    /// New in glTF 2.1. The keys come from a file: ask
+    /// [`json::unique_ids::UniqueIds::invalid`] before using one as a key, a
+    /// path or a filename.
+    pub fn unique_ids(&self) -> Option<&json::unique_ids::UniqueIds> {
+        self.0.unique_ids.as_ref()
+    }
+
+    /// The image that stands for the asset in a browser or a picker.
+    ///
+    /// New in glTF 2.1.
+    pub fn thumbnail(&self) -> Option<Image<'_>> {
+        let index = self.0.asset.thumbnail.as_ref()?;
+        self.images().nth(index.value())
+    }
+
+    /// The lowest glTF version this asset needs, as `asset.minVersion` gives
+    /// it, split into major and minor.
+    ///
+    /// `None` when the asset declares none, or when what it declares is not
+    /// two numbers separated by a dot.
+    pub fn min_version(&self) -> Option<(u32, u32)> {
+        let text = self.0.asset.min_version.as_deref()?;
+        let (major, minor) = text.split_once('.')?;
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    }
+
+    /// Whether this asset needs glTF 2.1 or later.
+    ///
+    /// This is the question that gates the features glTF 2.1 promoted out of
+    /// extensions, which activate on `minVersion` and **not** on `version`:
+    /// an asset that says `"version": "2.1"` and nothing else still means its
+    /// promoted features in their extension form.
+    pub fn targets_2_1(&self) -> bool {
+        matches!(self.min_version(), Some((major, minor)) if (major, minor) >= (2, 1))
+    }
+
     /// Returns an `Iterator` that visits the samplers of the glTF asset.
     pub fn samplers(&self) -> iter::Samplers<'_> {
         iter::Samplers {
@@ -597,6 +739,12 @@ impl std::fmt::Display for Error {
             Error::Image(ref e) => e.fmt(f),
             #[cfg(feature = "import")]
             Error::MissingBlob => write!(f, "missing binary portion of binary glTF"),
+            Error::MissingExternalBuffer(index) => {
+                write!(f, "no bytes were supplied for buffer {index}")
+            }
+            Error::MissingChunk(index) => {
+                write!(f, "binary glTF has no readable chunk {index}")
+            }
             #[cfg(feature = "import")]
             Error::ExternalReferenceInSliceImport => {
                 write!(f, "external reference in slice only import")

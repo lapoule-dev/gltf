@@ -1,5 +1,7 @@
 use crate::buffer;
 use crate::extensions;
+use crate::file;
+use crate::shape;
 use crate::texture;
 use crate::validation;
 use gltf_derive::Validate;
@@ -81,6 +83,35 @@ pub struct Root {
     #[serde(default, rename = "bufferViews")]
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub buffer_views: Vec<buffer::View>,
+
+    /// An array of the resources the asset refers to.
+    ///
+    /// New in glTF 2.1.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<file::File>,
+
+    /// An array of glTF assets held in other files.
+    ///
+    /// New in glTF 2.1.
+    #[serde(default, rename = "externalAssets")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub external_assets: Vec<file::ExternalAsset>,
+
+    /// An array of geometric primitives, for bounding volumes and for
+    /// whatever an extension does with the rest.
+    ///
+    /// New in glTF 2.1.
+    #[serde(default)]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shapes: Vec<shape::Shape>,
+
+    /// Identifiers that name parts of the asset, keyed by identifier.
+    ///
+    /// New in glTF 2.1.
+    #[serde(default, rename = "uniqueIds")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unique_ids: Option<crate::unique_ids::UniqueIds>,
 
     /// The default scene.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -400,6 +431,11 @@ impl_get!(Scene, scenes);
 impl_get!(Skin, skins);
 impl_get!(Texture, textures);
 
+// The arrays glTF 2.1 adds.
+impl_get!(file::File, files);
+impl_get!(file::ExternalAsset, external_assets);
+impl_get!(shape::Shape, shapes);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -445,6 +481,9 @@ mod tests {
             byte_length: validation::USize64(1),
             #[cfg(feature = "names")]
             name: None,
+            // glTF 2.1: a buffer may name the container chunk it lives in
+            // instead of a URI.
+            chunk: None,
             uri: None,
             extensions: None,
             extras: Default::default(),

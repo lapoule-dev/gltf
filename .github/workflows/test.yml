@@ -1,6 +1,15 @@
 name: Tests
 
-on: pull_request
+on:
+  pull_request:
+  # Also on a push to the glTF 2.1 branch. The workflow has never run in this
+  # fork: `pull_request` alone means GitHub waits for a maintainer to approve
+  # a first-time workflow, and nothing in the fork's history ever has. A push
+  # trigger on the branch we own runs it without that gate, which is what the
+  # 2.1 work needs to be proven by anything but the downstream build.
+  push:
+    branches:
+      - gltf-2-1
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,8 +38,19 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
 
+      # `--all-targets`, so that the benches are compiled too. Without it
+      # neither this step nor `cargo test` builds a `[[bench]]` target, and
+      # a bench nothing compiles is a bench that does not work.
       - name: Clippy
-        run: cargo clippy --all-features
+        run: cargo clippy --all-features --all-targets
 
+      # Not on the 2.1 branch: dequantizing readers change `ReadPositions`
+      # from a type alias to an iterator of its own, and the container's
+      # header holds a `u64`. Both are deliberate breaks, which is why the
+      # fork takes a major version -- a check that fails by design proves
+      # nothing and hides the ones that do not.
+      # The check compares against what is published on crates.io. This
+      # branch declares a new major version, so it has an answer for it:
+      # the three breaking changes are the point, not an oversight.
       - name: Semantic versioning checks
         uses: obi1kenobi/cargo-semver-checks-action@v2

@@ -38,13 +38,13 @@ trait ColorChannel {
 
 impl ColorChannel for u8 {
     fn max_color() -> Self {
-        u8::max_value()
+        u8::MAX
     }
 }
 
 impl ColorChannel for u16 {
     fn max_color() -> Self {
-        u16::max_value()
+        u16::MAX
     }
 }
 
@@ -125,6 +125,8 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadColors::RgbaU8(ref mut i) => i.next().map(A::cast_rgba_u8),
             ReadColors::RgbaU16(ref mut i) => i.next().map(A::cast_rgba_u16),
             ReadColors::RgbaF32(ref mut i) => i.next().map(A::cast_rgba_f32),
+            ReadColors::RgbDequantized(ref mut i) => i.next().map(A::cast_rgb_f32),
+            ReadColors::RgbaDequantized(ref mut i) => i.next().map(A::cast_rgba_f32),
         }
     }
 
@@ -137,6 +139,8 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadColors::RgbaU8(ref mut i) => i.nth(x).map(A::cast_rgba_u8),
             ReadColors::RgbaU16(ref mut i) => i.nth(x).map(A::cast_rgba_u16),
             ReadColors::RgbaF32(ref mut i) => i.nth(x).map(A::cast_rgba_f32),
+            ReadColors::RgbDequantized(ref mut i) => i.nth(x).map(A::cast_rgb_f32),
+            ReadColors::RgbaDequantized(ref mut i) => i.nth(x).map(A::cast_rgba_f32),
         }
     }
 
@@ -148,6 +152,8 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadColors::RgbaU8(i) => i.last().map(A::cast_rgba_u8),
             ReadColors::RgbaU16(i) => i.last().map(A::cast_rgba_u16),
             ReadColors::RgbaF32(i) => i.last().map(A::cast_rgba_f32),
+            ReadColors::RgbDequantized(i) => i.last().map(A::cast_rgb_f32),
+            ReadColors::RgbaDequantized(i) => i.last().map(A::cast_rgba_f32),
         }
     }
 
@@ -164,6 +170,8 @@ impl<'a, A: Cast> Iterator for CastingIter<'a, A> {
             ReadColors::RgbaU8(ref i) => i.size_hint(),
             ReadColors::RgbaU16(ref i) => i.size_hint(),
             ReadColors::RgbaF32(ref i) => i.size_hint(),
+            ReadColors::RgbDequantized(ref i) => i.size_hint(),
+            ReadColors::RgbaDequantized(ref i) => i.size_hint(),
         }
     }
 }

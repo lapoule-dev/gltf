@@ -42,12 +42,32 @@ impl<'a> Indices<'a> {
     }
 
     /// The data type of each index.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the component type is not one of the three the
+    /// specification allows for sparse indices. A document read with
+    /// [`Gltf::from_slice_without_validation`](crate::Gltf::from_slice_without_validation)
+    /// is never checked, so prefer [`Indices::try_index_type`].
     pub fn index_type(&self) -> IndexType {
-        match self.json.component_type.unwrap().0 {
-            json::accessor::ComponentType::U8 => IndexType::U8,
-            json::accessor::ComponentType::U16 => IndexType::U16,
-            json::accessor::ComponentType::U32 => IndexType::U32,
-            _ => unreachable!(),
+        self.try_index_type()
+            .expect("sparse indices of an unsupported component type")
+    }
+
+    /// The data type of each index, or `None` when it is not one of the three
+    /// the specification allows for sparse indices.
+    ///
+    /// Unlike [`Indices::index_type`] this never panics.
+    pub fn try_index_type(&self) -> Option<IndexType> {
+        let component_type = match self.json.component_type {
+            json::validation::Checked::Valid(ty) => ty.0,
+            json::validation::Checked::Invalid => return None,
+        };
+        match component_type {
+            json::accessor::ComponentType::U8 => Some(IndexType::U8),
+            json::accessor::ComponentType::U16 => Some(IndexType::U16),
+            json::accessor::ComponentType::U32 => Some(IndexType::U32),
+            _ => None,
         }
     }
 

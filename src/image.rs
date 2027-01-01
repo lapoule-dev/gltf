@@ -119,15 +119,33 @@ impl<'a> Image<'a> {
     }
 
     /// Returns the image data source.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the image names neither a buffer view nor a URI, or names a
+    /// buffer view without the media type the specification then requires, or
+    /// names a buffer view that does not exist. A document read with
+    /// [`Gltf::from_slice_without_validation`](crate::Gltf::from_slice_without_validation)
+    /// is never checked for any of that, so prefer [`Image::try_source`].
     pub fn source(&self) -> Source<'a> {
+        self.try_source().expect("image without a usable source")
+    }
+
+    /// Returns the image data source, or `None` when the image does not
+    /// describe one this crate can follow.
+    ///
+    /// Unlike [`Image::source`] this never panics.
+    pub fn try_source(&self) -> Option<Source<'a>> {
         if let Some(index) = self.json.buffer_view.as_ref() {
-            let view = self.document.views().nth(index.value()).unwrap();
-            let mime_type = self.json.mime_type.as_ref().map(|x| x.0.as_str()).unwrap();
-            Source::View { view, mime_type }
+            let view = self.document.views().nth(index.value())?;
+            // The specification requires `mimeType` beside a buffer view,
+            // because the bytes alone carry no file name to guess from.
+            let mime_type = self.json.mime_type.as_ref().map(|x| x.0.as_str())?;
+            Some(Source::View { view, mime_type })
         } else {
-            let uri = self.json.uri.as_ref().unwrap();
+            let uri = self.json.uri.as_deref()?;
             let mime_type = self.json.mime_type.as_ref().map(|x| x.0.as_str());
-            Source::Uri { uri, mime_type }
+            Some(Source::Uri { uri, mime_type })
         }
     }
 
